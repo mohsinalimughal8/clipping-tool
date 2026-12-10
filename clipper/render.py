@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 from statistics import median
 
-from . import config
+from . import config, system
 
 
 def _face_track(video: Path, start: float, end: float, step: float = 0.5) -> list[tuple[float, float | None]]:
@@ -69,6 +69,22 @@ def _crop_segments(samples, crop_frac: float, min_seg: float = 2.0) -> list[tupl
     return [(t, median(xs)) for t, _, xs in merged]
 
 
+def _ass_filter(ass_file: Path, cwd: Path) -> str:
+    """The captions filter, pointed at our fonts folder. Paths are relative to the clip folder (ffmpeg runs there),
+    so no drive letters or colons need escaping on Windows."""
+    import os
+
+    f = f"ass={ass_file.name}"
+    fonts = config.CAPTION_FONTS_DIR
+    if fonts and fonts.is_dir():
+        try:
+            rel = os.path.relpath(fonts, cwd).replace("\\", "/")
+            f += f":fontsdir={rel}"
+        except ValueError:  # different drive on Windows: skip, ffmpeg falls back to system fonts
+            pass
+    return f
+
+
 def render_clip(video: Path, info: dict, start: float, end: float, ass_file: Path, out_file: Path,
                 mode: str = "crop") -> Path:
     dur = end - start
@@ -88,16 +104,16 @@ def render_clip(video: Path, info: dict, start: float, end: float, ass_file: Pat
         for i in range(len(segs) - 2, -1, -1):
             expr = f"if(lt(t\\,{segs[i + 1][0]:.2f})\\,{x_for(segs[i][1])}\\,{expr})"
         vf = (f"[0:v]crop={cw}:{H}:{expr}:0,scale={config.OUT_W}:{config.OUT_H}:flags=lanczos,setsar=1,"
-              f"ass={ass_file.name}[v]")
+              f"{_ass_filter(ass_file, out_file.parent)}[v]")
     else:
         # fit: whole frame on a blurred, zoomed background
         vf = (f"[0:v]split[a][b];"
               f"[a]scale={config.OUT_W}:{config.OUT_H}:force_original_aspect_ratio=increase,"
               f"crop={config.OUT_W}:{config.OUT_H},gblur=sigma=30,eq=brightness=-0.08[bg];"
               f"[b]scale={config.OUT_W}:-2:flags=lanczos[fg];"
-              f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,ass={ass_file.name}[v]")
+              f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,{_ass_filter(ass_file, out_file.parent)}[v]")
 
-    cmd = [config.FFMPEG, "-y", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video), "-t", f"{dur:.2f}",
+    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.2f}", "-i", str(video), "-t", f"{dur:.2f}",
            "-filter_complex", vf, "-map", "[v]"]
     if info["has_audio"]:
         cmd += ["-map", "0:a:0", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k",
@@ -105,5 +121,5 @@ def render_clip(video: Path, info: dict, start: float, end: float, ass_file: Pat
     cmd += ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high", "-pix_fmt", "yuv420p",
             "-r", "30", "-movflags", "+faststart", out_file.name]
     # run from the clip folder so the subtitle path needs no escaping
-    subprocess.run(cmd, cwd=out_file.parent, check=True)
+    subprocess.run(cmd, cwd=out_file.parent, check=True, **system.NO_WINDOW)
     return out_file

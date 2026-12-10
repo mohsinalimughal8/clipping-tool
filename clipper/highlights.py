@@ -171,6 +171,7 @@ def find_highlights_youtube(url: str, info: dict, words: list[dict] | None, max_
             if _is_fatal(e):
                 raise
             # Don't let one bad part stop the whole job.
+            info["_watch_failures"] = info.get("_watch_failures", 0) + 1
             if progress:
                 progress(f"Skipped part {i + 1} ({_short(e)}).")
         done[0] += 1

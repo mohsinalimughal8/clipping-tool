@@ -1,0 +1,11 @@
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="logo" href="/"><svg class="logo-mark" viewBox="0 0 16 26" aria-hidden="true"><rect class="frame" x="1" y="1" width="14" height="24" rx="2.5"/><rect class="cap" x="3.5" y="15" width="9" height="3.5" rx=".8"/></svg><span>Clipping Tool</span></a>
+    <nav class="tabs">
+      <a href="/" class="{{ 'on' if page == 'clipper' }}">Create clips</a>
+      <a href="/scheduler" class="{{ 'on' if page == 'scheduler' }}">Scheduler</a>
+      <a href="/setup" class="{{ 'on' if page == 'setup' }}">Setup{% if not setup.ai.ready %}<span class="pip" title="Setup needed"></span>{% endif %}</a>
+    </nav>
+  </div>
+</header>
+<script src="/static/motion.js" defer></script>

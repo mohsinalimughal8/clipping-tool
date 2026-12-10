@@ -20,45 +20,107 @@ Notes: Gemini can only watch *public* YouTube videos. If watching fails (for exa
 free tier's daily limit on YouTube video), the tool falls back to the transcript for that part.
 If a video has no captions, only its audio is downloaded and transcribed locally.
 
-## Get started (Mac)
-1. On this page click the green **Code** button, then **Download ZIP**, and unzip it (or `git clone` the repo).
-2. Open the folder and double-click **Start Clipping Tool.command**.
-   - If macOS says it can't be opened, right-click it, choose **Open**, then **Open** again.
-     (Or go to System Settings → Privacy & Security and click **Open Anyway**.)
-   - The first run installs everything it needs (Homebrew, Python, ffmpeg, deno). It can ask for your Mac
-     password and takes 10–20 minutes. Later runs start in seconds.
-3. Your browser opens the tool. The first time, it asks for two things, saved only on your Mac:
-   - **A Gemini API key**: free from https://aistudio.google.com/apikey (click *Create API key*).
-   - **Your YouTube cookies file**: install the Chrome extension *Get cookies.txt LOCALLY*, open youtube.com
-     while signed in, click the extension, then *Export*, and choose that file. This stops YouTube's
-     "confirm you're not a bot" errors.
+**Viral score and number of clips:** every moment is rated 0–20 on five things (hook, emotion, makes sense
+without context, payoff, shareability), adding up to a score out of 100. "Number of clips" defaults to **Auto**,
+which keeps every moment scoring 70+ (change it with `MIN_VIRAL_SCORE` in `.env`), so long videos give more clips.
+Pick "Best N" for a fixed number. Gemini can watch about the first 16.7 hours of a YouTube video; past that the
+transcript is used.
 
-Keep the black Terminal window open while you use the tool. Close it to stop the tool.
+## Start it (Windows and Mac)
+**New users: open `START HERE.html`.** It explains every step in plain words.
 
-## Updating
-Download the new version and replace the files in your tool folder (or replace the whole folder), then
-double-click **Start Clipping Tool.command** again. Your key, YouTube sign-in and save folder are kept in
-`~/.clipping-tool/` on your Mac, outside the tool's folder, so you never set them up again. Any new Python
-packages install automatically.
+- **Windows:** double-click `Start Clipping Tool.bat`
+- **Mac:** double-click `Start Clipping Tool.command`
 
-## Command line (optional)
+The first start installs everything into this folder (Python, ffmpeg with caption support, and the YouTube download
+helper). Nothing else needs to be installed, and nothing is installed outside the folder. The browser opens at
+http://127.0.0.1:5050. Then open **Setup** to add your AI key (and, optionally, connect YouTube).
+
+Personal data (AI key in `.env`, `client_secret.json`, `tokens/`, `youtube_cookies.txt`, `channels.json`,
+`settings.json`) is kept outside the tool's folder, in `%APPDATA%\Clipping Tool` on Windows and
+`~/Library/Application Support/Clipping Tool` on a Mac (override with `CLIPPER_DATA_DIR`). Older versions kept these
+files in the tool's folder; they're moved there automatically on first start. New installs save clips and channel
+folders under the computer's Videos (Movies on a Mac) folder.
+
+Command line (after the first start):
 ```bash
-.venv/bin/python clip.py "https://www.youtube.com/watch?v=..." --clips 5 --mode crop
+.venv/bin/python clip.py "https://www.youtube.com/watch?v=..." --mode crop   # Windows: .venv\Scripts\python clip.py ...
 ```
 
-Output: clips are saved to `Movies/Clipping Tool` unless you pick another folder with
-**Choose folder…** on the page (it's remembered), or pass `--out <folder>` on the
+Output: pick a folder with **Choose folder…** on the page (it's remembered), or pass `--out <folder>` on the
 command line. The finished videos are saved directly in that folder, named after their titles. Each video's
-title, description and hashtags go in a `.txt` with the same name inside a `Clip Details` subfolder:
+title, description and hashtags go in a `.txt` with the same name, right next to the video:
 
 ```
 Your folder/
 ├── GTA 6 Ending Broke iShowSpeed.mp4
-└── Clip Details/
-    └── GTA 6 Ending Broke iShowSpeed.txt
+└── GTA 6 Ending Broke iShowSpeed.txt
 ```
 
-Advanced settings (clip length, viral score bar, Whisper model, OpenAI instead of Gemini) are listed in
-`.env.example`.
+## YouTube Scheduler
+Open the **Scheduler** tab (http://127.0.0.1:5050/scheduler). Each channel gets **its own folder** (in `Channels/<name>/` by default, or
+any folder you pick), connected to that channel's YouTube account.
+
+**Schedule all now** uploads every video in the folder right away, one after the other (oldest first). Each video
+gets its own **publish time** and YouTube publishes it then. So the computer only needs to be on while the uploads run.
+When the channel says "All caught up", you can turn it off.
+
+- **Publish times**: "Hours between publish times" plus a random ± offset, a daily cap, and a publishing window
+  (e.g. 09:00–23:00). New batches continue after the last scheduled video, and a full day spills into the next day's
+  window. The page shows the time each waiting video would get before you start.
+- **Auto-schedule** (toggle): while the app is running, videos added to the folder are uploaded and scheduled
+  automatically.
+- **No repeats**: once uploaded, a video is never uploaded again. Its `.mp4` and `.txt` stay in the folder until
+  YouTube shows the video as published, then both are deleted (checked every 10 minutes while the app runs, so if
+  the computer was off they're removed the next time you open it). If a scheduled video is deleted on YouTube, or never
+  goes public, its files are kept and the page warns you. A fingerprint of every uploaded file is kept, so if the same file shows up again it's removed, not
+  scheduled again.
+- **Safe failures**: if an upload fails, the video stays in the folder and is retried in 15 minutes (skipped after
+  3 failures). If the API's daily quota runs out, the rest wait until it resets (midnight Pacific) and continue
+  then, as long as the app is running. If a sign-in expires, the channel shows "Reconnect".
+- Files changed in the last 2 minutes are ignored, so half-rendered or half-copied videos are never uploaded.
+- Title, description and hashtags come from the `.txt` with the same name next to the video (the older
+  `Clip Details/<same name>.txt` also works); otherwise the file name
+  is used as the title.
+- **Hashtags for videos without any:** if a video has no `.txt`, or its `.txt` has no hashtags, the AI watches the
+  video and picks hashtags that are trending right now for its topic (it searches Google for what's current).
+  `#shorts #shortvideo #viral` are always included. They're saved into the video's `.txt` before the upload, so
+  this happens once per video. Without an AI key, just those three are added.
+- Visibility "Unlisted now" or "Private now" uploads without a schedule (YouTube can only schedule public videos).
+- In the Clipper, choose **Channel: …** under "Save clips to" to send new clips straight into a channel's folder.
+
+### One-time Google setup
+Follow **Setup → YouTube posting** in the app: it links to each Google Cloud page and says exactly what to click
+(create a project, enable YouTube Data API v3, configure the sign-in screen as External, add yourself as a test user,
+create a **Desktop app** OAuth client, then drop its JSON file on the page). It's saved as `client_secret.json`;
+sign-ins are stored in `tokens/`. Keep both private. While the Google app is in "Testing", sign-ins expire every 7
+days (the Scheduler shows Reconnect); publishing the app avoids that.
+
+**Important limits from YouTube:**
+- YouTube has restricted uploads from **unaudited** Google Cloud projects to private (scheduled videos then
+  never go public). Check the current rule on https://developers.google.com/youtube/v3/docs/videos/insert, and
+  after your first scheduled upload, confirm in YouTube Studio that it shows as "Scheduled", not locked private.
+  The audit form: https://support.google.com/youtube/contact/yt_api_form
+- Uploads have their own quota: by default **100 uploads a day** per Google Cloud project (1 unit each), shared
+  by all connected channels. Other calls (like reading channel info) use the separate 10,000-unit daily budget.
+  YouTube also caps how many videos **each channel** can upload in 24 hours. The cap is much lower for new or
+  unverified channels (verify yours at https://www.youtube.com/verify to raise it). The first time a channel hits
+  its cap, the tool remembers how many went through and from then on uploads about that many a day, spread out,
+  so it doesn't hit the limit again. The waiting videos continue by themselves while the app runs; the channel
+  shows "Waiting for YouTube's daily limit" with the time the next one goes. Nothing is lost or deleted.
+  See https://developers.google.com/youtube/v3/determine_quota_cost
+
+## Getting the newest version
+The newest version is always on GitHub: https://github.com/mohsinalimughal8/clipping-tool. Click **Code →
+Download ZIP**, unzip it, and copy its files over your tool folder (or use it as a fresh folder).
+
+## Releasing an update
+Raise `__version__` in `clipper/__init__.py`, commit and push to GitHub. (`.venv/bin/python make_export.py` still
+builds `dist/Clipping Tool.zip` if you want to send a zip directly.) Users replace the files in their tool folder with the new ones (START HERE.html explains
+how). Their keys, sign-ins, channels and settings live outside the folder, so nothing needs setting up again.
+
+## Sharing or moving the tool
+The zip and the tool's folder contain no personal data, so they're safe to share. `.venv/`, `.tools/` and
+`workspace/` are re-created by the start file if missing.
 
 Only download videos you own or have permission to reuse.

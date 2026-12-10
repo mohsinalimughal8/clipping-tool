@@ -4,220 +4,199 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clipping Tool</title>
+<link rel="stylesheet" href="/static/app.css">
 <style>
-  :root {
-    --bg: #f6f6f4; --panel: #ffffff; --text: #18181b; --muted: #6b6b73; --line: #e4e4e0;
-    --accent: #e11d48; --accent-text: #fff; --chip: #f1f1ee; --ok: #15803d;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f0f11; --panel: #18181b; --text: #f4f4f5; --muted: #a1a1aa; --line: #2a2a2e;
-            --accent: #fb7185; --accent-text: #18181b; --chip: #232326; --ok: #4ade80; }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
-  main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 64px; }
-  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: -0.02em; }
-  .sub { color: var(--muted); margin: 0 0 24px; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
-  label { font-weight: 600; font-size: 13px; display: block; margin-bottom: 6px; }
-  input[type=url], select, input[type=number] {
-    width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
-    background: var(--bg); color: var(--text); font: inherit; }
-  .or { text-align: center; color: var(--muted); font-size: 13px; margin: 12px 0; }
-  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center;
-          color: var(--muted); cursor: pointer; }
-  .drop.has { border-color: var(--accent); color: var(--text); }
-  .row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 16px; }
-  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
-  button { font: inherit; cursor: pointer; border: 0; border-radius: 10px; }
-  .go { margin-top: 18px; width: 100%; padding: 13px; background: var(--accent); color: var(--accent-text);
-        font-weight: 700; font-size: 16px; }
-  .go:disabled { opacity: .5; cursor: default; }
-  #status { margin-top: 20px; display: none; }
-  #log { font: 13px/1.6 ui-monospace, Menlo, monospace; color: var(--muted); white-space: pre-wrap; margin: 0; }
-  .err { color: var(--accent); font-weight: 600; }
-  #clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; margin-top: 20px; }
-  .clip { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
-          display: flex; flex-direction: column; }
-  .clip video { width: 100%; aspect-ratio: 9/16; background: #000; display: block; }
-  .clip .body { padding: 14px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
-  .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; }
-  .field { background: var(--chip); border-radius: 10px; padding: 10px; position: relative; }
-  .field .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
-  .field .v { margin-top: 2px; word-break: break-word; }
-  .field .title { font-weight: 700; }
-  .copy { position: absolute; top: 8px; right: 8px; padding: 3px 9px; font-size: 12px;
-          background: var(--panel); color: var(--text); border: 1px solid var(--line); }
-  .actions { display: flex; gap: 8px; margin-top: auto; }
-  .actions a { flex: 1; text-align: center; padding: 10px; border-radius: 10px; text-decoration: none;
-               font-weight: 600; font-size: 14px; }
-  .primary { background: var(--accent); color: var(--accent-text); }
-  .secondary { background: var(--chip); color: var(--text); }
-  .score { font-weight: 700; color: var(--text); }
-  .parts { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
-  .parts span { background: var(--chip); border-radius: 999px; padding: 2px 9px; }
-  .parts b { color: var(--text); }
-  .why { font-size: 13px; color: var(--muted); font-style: italic; }
+  /* Headline on the left, the form on the right: the form is what you came for, so it gets the room. */
+  .bench { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
+  .hero { position: sticky; top: 100px; padding-top: 6px; }
+  .hero h1 { font-size: clamp(36px, 5.2vw, 58px); font-stretch: 118%; line-height: .98; margin-bottom: 18px; }
+  .hero .sub { font-size: 17px; max-width: 380px; }
+  .hero .msg { margin-top: 24px; }
+  @media (max-width: 880px) { .bench { grid-template-columns: minmax(0, 1fr); gap: 28px; } .hero { position: static; } .hero .sub { max-width: 560px; } }
+  .composer { padding: 0; margin: 0; }
+  .composer-in { padding: 24px; }
+  .src input { font-size: 17px; padding: 15px 16px; border-width: 1.5px; border-color: var(--text); }
+  .src input:focus { box-shadow: 0 0 0 3px var(--yellow); border-color: var(--text); }
+  .or { display: flex; align-items: center; gap: 12px; color: var(--faint); font-size: 13px; margin: 12px 0; }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .drop { border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); padding: 16px; text-align: center; color: var(--muted);
+          cursor: pointer; transition: border-color .15s, background .15s; font-size: 14px; }
+  .drop:hover, .drop.over { border-color: var(--text); color: var(--text); }
+  .drop.has { border-style: solid; border-color: var(--ok); color: var(--text); background: var(--ok-soft); }
+  .opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; padding-top: 20px; border-top: 1px solid var(--line); }
+  @media (max-width: 640px) { .opts { grid-template-columns: 1fr; } }
   .dest { margin-top: 16px; }
   .dest-row { display: flex; gap: 8px; align-items: stretch; }
-  .dest-path { flex: 1; min-width: 0; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
-               background: var(--bg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-               direction: rtl; text-align: left; }
-  .btn { padding: 0 14px; background: var(--chip); color: var(--text); border: 1px solid var(--line);
-         font-weight: 600; font-size: 14px; white-space: nowrap; }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
-  @media (max-width: 640px) { .dest-row { flex-wrap: wrap; } .dest-path { flex-basis: 100%; } }
-  .setup { margin-bottom: 20px; display: none; }
-  .setup h2 { font-size: 18px; margin: 0 0 4px; }
-  .setup ol { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
-  .setup .step { margin-top: 16px; }
-  .setup input[type=password] { width: 100%; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line);
-    background: var(--bg); color: var(--text); font: inherit; }
-  .setup a { color: var(--accent); }
-  .done { color: var(--ok); font-weight: 600; font-size: 13px; }
-  .topbar { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-  .link { background: none; color: var(--muted); padding: 0; font-size: 13px; text-decoration: underline; }
+  @media (max-width: 640px) { .dest-row { flex-wrap: wrap; } .dest-row .path { flex-basis: 100%; } }
+  .hint { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .go { width: 100%; margin-top: 22px; }
+  #status { margin: 16px 0 0; display: none; }
+  .now { display: flex; gap: 12px; align-items: center; font-weight: 650; }
+  .job-src { font-size: 12.5px; color: var(--muted); margin-bottom: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #log { font: 12.5px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--muted); white-space: pre-wrap;
+         margin: 12px 0 0; max-height: 220px; overflow: auto; }
+  #log:empty { display: none; }
+  .err { color: var(--err); font-weight: 600; }
+  .results-head { display: flex; align-items: baseline; justify-content: space-between; margin: 56px 0 16px; gap: 12px; flex-wrap: wrap;
+                  padding-top: 20px; border-top: 1px solid var(--line); }
+  .results-head h2 { font-size: 26px; font-weight: 850; font-stretch: 112%; }
+  #clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+  .clip { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
+          display: flex; flex-direction: column; }
+  .clip video { width: 100%; aspect-ratio: 9/16; background: #000; display: block; }
+  .clip .body { padding: 16px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .meta { color: var(--muted); font-size: 12.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .score { font-weight: 750; color: var(--text); background: var(--surface-2); padding: 1px 9px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+  .score.hi { background: var(--yellow); color: var(--on-yellow); }
+  .field { background: var(--surface-2); border-radius: var(--radius-sm); padding: 10px 12px; position: relative; }
+  .field .k { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .field .v { margin-top: 2px; word-break: break-word; font-size: 14px; padding-right: 56px; white-space: pre-line; }
+  .field .title { font-weight: 750; }
+  .copy { position: absolute; top: 8px; right: 8px; padding: 3px 10px; font-size: 12px; }
+  .parts { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; color: var(--muted); }
+  .parts span { background: var(--surface-2); border-radius: 4px; padding: 2px 8px; }
+  .parts b { color: var(--text); }
+  .why { font-size: 13px; color: var(--muted); }
+  #channelPick { margin-bottom: 8px; }
 </style>
 </head>
 <body>
+{% include "_nav.html" %}
 <main>
-  <div class="topbar"><h1>Clipping Tool</h1>
-    <button type="button" class="link" id="openSetup">Gemini key &amp; YouTube sign-in</button></div>
-  <p class="sub">Paste a YouTube link (even 10+ hours long). Gemini watches it online, and only the finished clips are downloaded, with captions, titles and hashtags.</p>
+  <div class="bench">
+  <div class="hero">
+    <h1>Turn long videos into Shorts</h1>
+    <p class="sub">Paste a YouTube link, even one that runs 10 hours. The AI picks the best moments and cuts them into vertical clips with captions, a title and hashtags.</p>
+    {% if not setup.ai.ready %}
+    <div class="msg warn">Before your first clips, <a href="/setup">add your free AI key in Setup</a>. It takes two minutes.</div>
+    {% endif %}
+  </div>
 
-
-  <form id="setup" class="panel setup">
-    <h2>One-time setup</h2>
-    <p class="sub" style="margin:0">Your key and sign-in are saved only on this Mac.</p>
-
-    <div class="step">
-      <label for="geminiKey">1. Gemini API key <span class="done" id="keyDone"></span></label>
-      <input id="geminiKey" name="gemini_key" type="password" autocomplete="off" placeholder="Paste your key (starts with AIza…)">
-      <ol>
-        <li>Open <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with Google.</li>
-        <li>Click <b>Create API key</b>, copy it, and paste it above. It's free to start.</li>
-      </ol>
-    </div>
-
-    <div class="step">
-      <label>2. YouTube sign-in (cookies file) <span class="done" id="cookiesDone"></span></label>
-      <input id="cookies" name="cookies" type="file" accept=".txt,text/plain">
-      <ol>
-        <li>In Chrome, install the <b>Get cookies.txt LOCALLY</b> extension.</li>
-        <li>Open <a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com</a> signed in, click the extension, then <b>Export</b>.</li>
-        <li>Choose the downloaded file above. This stops YouTube's "confirm you're not a bot" errors.</li>
-      </ol>
-    </div>
-    <div class="err" id="setupErr"></div>
-    <button class="go" id="saveSetup" type="submit">Save</button>
-  </form>
-  <form id="form" class="panel">
-    <label for="url">YouTube link</label>
-    <input id="url" name="url" type="url" placeholder="https://www.youtube.com/watch?v=…">
-    <div class="or">or</div>
-    <div class="drop" id="drop">Click or drop a video file here
-      <input id="file" name="file" type="file" accept="video/*" hidden>
-    </div>
-    <div class="row">
-      <div><label for="clips">Number of clips</label>
-        <select id="clips" name="clips">
-          <option value="0" selected>Auto: every viral-worthy moment</option>
-          <option value="5">Best 5</option>
-          <option value="10">Best 10</option>
-          <option value="20">Best 20</option>
-          <option value="30">Best 30</option>
-          <option value="50">Best 50</option>
-          <option value="100">Best 100</option>
-        </select></div>
-      <div><label for="mode">Framing</label>
-        <select id="mode" name="mode">
-          <option value="crop">Fill vertical (follow speaker)</option>
-          <option value="fit">Full frame + blurred background</option>
-        </select></div>
-      <div><label for="captions">Caption position</label>
-        <select id="captions" name="captions">
-          <option value="lower">Lower third</option>
-          <option value="middle">Middle</option>
-          <option value="bottom">Bottom</option>
-        </select></div>
-    </div>
-    <div class="dest">
-      <label>Save clips to</label>
-      <div class="dest-row">
-        <div class="dest-path" id="destPath" title="">Loading…</div>
-        <button type="button" class="btn" id="chooseDest">Choose folder…</button>
-        <button type="button" class="btn" id="openDest">Open</button>
+  <div class="bench-main">
+  <form id="form" class="card composer">
+    <div class="composer-in">
+      <div class="src"><input id="url" name="url" type="url" placeholder="Paste a YouTube link…" aria-label="YouTube link" autocomplete="off"></div>
+      <div class="or">or</div>
+      <div class="drop" id="drop"><span id="dropText">Drop a video file here, or click to choose one</span>
+        <input id="file" name="file" type="file" accept="video/*" hidden>
       </div>
-      <div class="hint">Videos are saved directly in this folder. Titles, descriptions and hashtags go in a
-        “Clip Details” folder inside it.</div>
+      <div class="opts">
+        <div><label for="clips">How many clips</label>
+          <select id="clips" name="clips">
+            <option value="0" selected>Auto (every great moment)</option>
+            <option value="5">Best 5</option>
+            <option value="10">Best 10</option>
+            <option value="20">Best 20</option>
+            <option value="30">Best 30</option>
+            <option value="50">Best 50</option>
+            <option value="100">Best 100</option>
+          </select></div>
+        <div><label for="mode">Framing</label>
+          <select id="mode" name="mode">
+            <option value="crop">Fill the screen (follows the speaker)</option>
+            <option value="fit">Whole picture on a blurred background</option>
+          </select></div>
+        <div><label for="captions">Captions</label>
+          <select id="captions" name="captions">
+            <option value="lower">Lower third</option>
+            <option value="middle">Middle</option>
+            <option value="bottom">Bottom</option>
+          </select></div>
+      </div>
+      <div class="dest">
+        <label>Save clips to</label>
+        <select id="channelPick" hidden></select>
+        <div class="dest-row">
+          <div class="path" id="destPath" title="">Loading…</div>
+          <button type="button" id="chooseDest">Change…</button>
+          <button type="button" id="openDest">Open</button>
+        </div>
+        <div class="hint">Each clip is saved with a .txt file of the same name holding its title, description and hashtags.</div>
+      </div>
+      <button class="primary btn-lg go" id="go" type="submit">Create clips</button>
     </div>
-    <button class="go" id="go" type="submit">Create clips</button>
   </form>
 
-  <div id="status" class="panel"><pre id="log"></pre></div>
+  <div id="status" class="card">
+    <div class="job-src" id="jobSource" hidden></div>
+    <div class="now" id="now"><span class="spinner"></span><span id="nowText">Starting…</span></div>
+    <pre id="log"></pre>
+  </div>
+  </div>
+  </div>
+
+  <div class="results-head" id="resultsHead" hidden><h2 id="resultsTitle"></h2><span class="muted" id="resultsWhere"></span></div>
   <div id="clips"></div>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
-function showSetup(st, force) {
-  $("keyDone").textContent = st.ai_provider ? "✓ saved" : "";
-  $("cookiesDone").textContent = st.has_cookies ? "✓ saved" : "";
-  const missing = !st.ai_provider;
-  $("setup").style.display = (missing || force) ? "block" : "none";
-  $("form").style.display = missing ? "none" : "block";
-}
-fetch("/api/setup").then((r) => r.json()).then((st) => showSetup(st, false));
-$("openSetup").onclick = () => fetch("/api/setup").then((r) => r.json()).then((st) => showSetup(st, true));
-$("setup").onsubmit = async (e) => {
-  e.preventDefault();
-  $("setupErr").textContent = ""; $("saveSetup").disabled = true; $("saveSetup").textContent = "Checking…";
-  const r = await fetch("/api/setup", { method: "POST", body: new FormData($("setup")) });
-  const j = await r.json();
-  $("saveSetup").disabled = false; $("saveSetup").textContent = "Save";
-  if (!r.ok) { $("setupErr").textContent = j.error; return; }
-  $("geminiKey").value = ""; $("cookies").value = "";
-  showSetup(j, false);
-};
 const drop = $("drop"), fileIn = $("file");
 drop.onclick = () => fileIn.click();
-drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("has"); };
-drop.ondragleave = () => { if (!fileIn.files.length) drop.classList.remove("has"); };
-drop.ondrop = (e) => { e.preventDefault(); fileIn.files = e.dataTransfer.files; showFile(); };
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove("over"); fileIn.files = e.dataTransfer.files; showFile(); };
 fileIn.onchange = showFile;
 function showFile() {
-  if (fileIn.files.length) { drop.classList.add("has"); drop.firstChild.textContent = "📹 " + fileIn.files[0].name; $("url").value = ""; }
+  if (fileIn.files.length) { drop.classList.add("has"); $("dropText").textContent = "🎬 " + fileIn.files[0].name; $("url").value = ""; }
 }
+$("url").oninput = () => { if ($("url").value && fileIn.files.length) { fileIn.value = ""; drop.classList.remove("has");
+  $("dropText").textContent = "Drop a video file here, or click to choose one"; } };
 
 function esc(s) {
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+function working(text, busy = true) {
+  $("status").style.display = "block";
+  $("now").innerHTML = (busy ? `<span class="spinner"></span>` : "") + `<span>${text}</span>`;
+}
+
 $("form").onsubmit = async (e) => {
   e.preventDefault();
+  if (!$("url").value.trim() && !fileIn.files.length) { $("url").focus(); return; }
   const fd = new FormData($("form"));
   if (!fileIn.files.length) fd.delete("file");
-  $("go").disabled = true; $("clips").innerHTML = "";
-  $("status").style.display = "block";
-  $("log").textContent = fileIn.files.length ? "Uploading…" : "Starting…";
+  $("go").disabled = true; $("clips").innerHTML = ""; $("resultsHead").hidden = true; $("log").textContent = "";
+  working(fileIn.files.length ? "Uploading your video…" : "Starting…");
   const r = await fetch("/api/jobs", { method: "POST", body: fd });
   const j = await r.json();
-  if (!r.ok) { $("log").innerHTML = `<span class="err">${esc(j.error)}</span>`; $("go").disabled = false; return; }
+  if (!r.ok) { working(`<span class="err">${esc(j.error)}</span>`, false); $("go").disabled = false; return; }
   poll(j.id);
 };
 
+// Coming back from the Scheduler or Setup: pick up the job that's running (or just finished) where it is.
+(async () => {
+  try {
+    const j = await (await fetch("/api/jobs/latest")).json();
+    if (!j.id) return;
+    const live = j.status === "queued" || j.status === "running";
+    if (live) $("go").disabled = true;
+    working("Picking up where it left off…");
+    poll(j.id);
+    if (live) setTimeout(() => $("status").scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+  } catch {}
+})();
+
 async function poll(id) {
-  const j = await (await fetch(`/api/jobs/${id}`)).json();
-  let text = j.log.join("\n");
-  if (j.status === "queued") text = `Waiting in queue (${j.queued_ahead} ahead)…`;
-  $("log").textContent = text;
-  if (j.status === "error") {
-    $("log").innerHTML = esc(text) + `\n<span class="err">Error: ${esc(j.error)}</span>`;
+  let j;
+  try { j = await (await fetch(`/api/jobs/${id}`)).json(); }
+  catch { setTimeout(() => poll(id), 3000); return; }
+  const last = j.log[j.log.length - 1] || "Working…";
+  $("jobSource").textContent = j.source ? `Working on: ${j.source}` : "";
+  $("jobSource").hidden = !j.source;
+  $("log").textContent = j.log.slice(0, -1).join("\n");
+  if (j.status === "queued") working(`Waiting for the clip before it to finish (${j.queued_ahead} ahead)…`);
+  else if (j.status === "error") {
+    working(`<span class="err">${esc(j.error)}</span>`, false);
+    $("log").textContent = j.log.join("\n");
     $("go").disabled = false; return;
-  }
-  if (j.status === "done") { $("go").disabled = false; showClips(j.result); return; }
+  } else if (j.status === "done") {
+    working(`✓ Done — ${j.result.clips.length} clip${j.result.clips.length === 1 ? "" : "s"} ready`, false);
+    $("log").textContent = j.log.join("\n");
+    $("go").disabled = false; showClips(j.result); return;
+  } else working(esc(last));
   setTimeout(() => poll(id), 1500);
 }
 
@@ -230,13 +209,30 @@ function showDest(path) {
   $("destPath").textContent = "‎" + path;  // keep the end of long paths visible
   $("destPath").title = path;
 }
-fetch("/api/destination").then((r) => r.json()).then((j) => showDest(j.path));
+let channelList = [];
+async function loadDest() {
+  const j = await (await fetch("/api/channels")).json();
+  channelList = j.channels;
+  showDest(j.destination);
+  const pick = $("channelPick");
+  pick.hidden = !channelList.length;
+  const match = channelList.find((c) => c.folder === j.destination);
+  pick.innerHTML = `<option value="">A folder of my choice</option>` + channelList.map((c) =>
+    `<option value="${c.id}" ${match && match.id === c.id ? "selected" : ""}>Channel: ${esc(c.name)} (the Scheduler posts these)</option>`).join("");
+}
+loadDest();
+$("channelPick").onchange = async () => {
+  const id = $("channelPick").value;
+  if (!id) return;
+  const j = await (await fetch(`/api/channels/${id}/use`, { method: "POST" })).json();
+  if (j.error) alert(j.error); else showDest(j.path);
+};
 $("chooseDest").onclick = async () => {
-  const b = $("chooseDest"); b.disabled = true; b.textContent = "Choose in the popup…";
+  const b = $("chooseDest"); b.disabled = true; b.textContent = "Choose in the window that opened…";
   try {
     const j = await (await fetch("/api/destination/choose", { method: "POST" })).json();
-    if (j.error) alert(j.error); else showDest(j.path);
-  } finally { b.disabled = false; b.textContent = "Choose folder…"; }
+    if (j.error) alert(j.error); else { showDest(j.path); loadDest(); }
+  } finally { b.disabled = false; b.textContent = "Change…"; }
 };
 $("openDest").onclick = () => fetch("/api/destination/open", { method: "POST" });
 
@@ -251,25 +247,26 @@ const LABELS = {
 
 function showClips(res) {
   const run = encodeURIComponent(res.run_id);
+  $("resultsHead").hidden = !res.clips.length;
+  $("resultsTitle").textContent = `${res.clips.length} clip${res.clips.length === 1 ? "" : "s"}`;
+  $("resultsWhere").textContent = "Saved in " + $("destPath").title;
   $("clips").innerHTML = res.clips.map((c) => {
     const tags = c.hashtags.join(" ");
     const src = `/media/${run}/${c.index}`;
     return `<div class="clip">
       <video src="${src}" controls preload="metadata" playsinline></video>
       <div class="body">
-        <div class="meta"><span>${c.duration}s</span><span class="score">Viral score ${c.score}/100</span></div>
+        <div class="meta"><span class="score ${c.score >= 80 ? "hi" : ""}">${c.score}/100</span><span>${c.duration}s</span></div>
         ${c.score_parts ? `<div class="parts">${Object.entries(c.score_parts).map(([k, v]) =>
             `<span title="${esc(LABELS[k] || k)}">${esc(SHORT[k] || k)} <b>${v}</b>/20</span>`).join("")}</div>` : ""}
         ${c.hook ? `<div class="why">${esc(c.hook)}</div>` : ""}
         ${field("Title", c.title, "title")}
         ${field("Description", c.description + "\n\n" + tags)}
         ${field("Hashtags", tags)}
-        <div class="actions">
-          <a class="secondary" href="${src}?dl=1">Download a copy</a>
-        </div>
+        <div class="row"><a class="btn grow" href="${src}?dl=1">Download a copy</a></div>
         <div class="meta" title="${esc(c.path)}">Saved as “${esc(c.file)}”</div>
       </div></div>`;
-  }).join("");
+  }).join("") || `<div class="card empty"><div class="big">No strong moments found</div>Try "Best 10" instead of Auto, or another video.</div>`;
 }
 
 document.addEventListener("click", async (e) => {

@@ -3,26 +3,63 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parent.parent
+from . import system
 
-# Each person's own settings (AI key, YouTube cookies, save folder) live outside the tool's folder,
-# so replacing the folder with a newer version keeps them.
-APP_HOME = Path(os.getenv("CLIPPING_TOOL_HOME", Path.home() / ".clipping-tool")).expanduser()
-APP_HOME.mkdir(parents=True, exist_ok=True)
-ENV_FILE = APP_HOME / ".env"
-COOKIES_PATH = APP_HOME / "youtube_cookies.txt"
+ROOT = Path(__file__).resolve().parent.parent  # the tool's own files (replaced by updates)
+DATA_DIR = system.data_dir()                     # your keys, sign-ins, channels, settings (kept by updates)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+try:
+    DATA_DIR.chmod(0o700)  # only your user account can read it
+except OSError:
+    pass
+PERSONAL = [".env", "client_secret.json", "youtube_cookies.txt", "channels.json", "settings.json", "tokens"]
+
+
+def _move_personal_files() -> None:
+    """Older versions kept personal files inside the tool's folder. Move them to DATA_DIR once, so they survive
+    updates. Anything already in DATA_DIR wins; nothing is ever overwritten or deleted."""
+    import json
+    import shutil
+
+    # Also the simpler GitHub version from Dec 2026, which kept its key and cookies in ~/.clipping-tool.
+    sources = [(ROOT, n) for n in PERSONAL] + [(Path.home() / ".clipping-tool", n)
+                                              for n in (".env", "youtube_cookies.txt")]
+    for folder, name in sources:
+        old, new = folder / name, DATA_DIR / name
+        if not old.exists() or new.exists():
+            continue
+        try:
+            shutil.move(str(old), str(new))
+        except OSError:
+            try:  # e.g. the file is in use: copy now, the old one is simply left behind
+                (shutil.copytree if old.is_dir() else shutil.copy2)(old, new)
+            except OSError:
+                pass
+    # Clips used to go to the tool's "output" folder by default. If there are clips there, keep using it so
+    # nothing seems to disappear; new installs save to the Videos folder instead (see OUTPUT_DIR).
+    settings = DATA_DIR / "settings.json"
+    old_out = ROOT / "output"
+    try:
+        s = json.loads(settings.read_text(encoding="utf-8")) if settings.exists() else {}
+        if not s.get("destination") and old_out.is_dir() and any(p.name != ".DS_Store" for p in old_out.iterdir()):
+            s["destination"] = str(old_out)
+            settings.write_text(json.dumps(s, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
+_move_personal_files()
+ENV_FILE = DATA_DIR / ".env"
 load_dotenv(ENV_FILE)
-load_dotenv(ROOT / ".env")  # older installs kept settings in the tool's folder
+load_dotenv(ROOT / ".env")  # developer override; never written by the tool
+system.setup_tools()  # bundled ffmpeg + deno first on PATH (works the same on Windows and Mac)
 
-_FFMPEG_DIRS = ["/opt/homebrew/opt/ffmpeg-full/bin", "/usr/local/opt/ffmpeg-full/bin"]
-
-
-def _find_ffmpeg(flag: str, wanted: str) -> str | None:
-    """First ffmpeg whose `ffmpeg <flag>` output lists `wanted` (a protocol or filter name)."""
+def _ffmpeg_with_https() -> str | None:
+    """yt-dlp needs an ffmpeg that can read HTTPS to download clip sections. Not every build can."""
     import shutil
     import subprocess
 
-    dirs = _FFMPEG_DIRS + os.environ.get("PATH", "").split(os.pathsep) + ["/opt/homebrew/bin", "/usr/local/bin"]
+    dirs = os.environ.get("PATH", "").split(os.pathsep) + ["/opt/homebrew/bin", "/usr/local/bin"]
     seen = set()
     for d in dirs:
         exe = shutil.which("ffmpeg", path=d)
@@ -30,32 +67,28 @@ def _find_ffmpeg(flag: str, wanted: str) -> str | None:
             continue
         seen.add(exe)
         try:
-            out = subprocess.run([exe, "-hide_banner", flag], capture_output=True, text=True, timeout=10).stdout
+            out = subprocess.run([exe, "-hide_banner", "-protocols"], capture_output=True, text=True,
+                                 timeout=10, **system.NO_WINDOW).stdout
         except Exception:
             continue
-        if any(wanted in line.split()[:2] for line in out.splitlines() if line.strip()):
+        if any(line.strip() == "https" for line in out.splitlines()):
             return exe
     return None
 
 
-# yt-dlp needs an ffmpeg that can read HTTPS to download clip sections; rendering captions needs
-# one with libass (the "subtitles" filter). Homebrew's ffmpeg-full has both.
-FFMPEG_NET = os.getenv("FFMPEG_NET") or _find_ffmpeg("-protocols", "https")
-FFMPEG = os.getenv("FFMPEG") or _find_ffmpeg("-filters", "subtitles") or "ffmpeg"
-_probe = Path(FFMPEG).with_name("ffprobe")
-FFPROBE = str(_probe) if _probe.exists() else "ffprobe"
+FFMPEG_NET = os.getenv("FFMPEG_NET") or _ffmpeg_with_https()
 
 # YouTube sign-in for downloads (only needed if YouTube asks to "confirm you're not a bot"):
 # a browser you're signed in to YouTube with (chrome, firefox, brave, edge, safari) or a cookies.txt path.
 YOUTUBE_COOKIES_BROWSER = (os.getenv("YOUTUBE_COOKIES_BROWSER") or "").strip().lower() or None
 YOUTUBE_COOKIES_FILE = (os.getenv("YOUTUBE_COOKIES_FILE") or "").strip() or None
 if YOUTUBE_COOKIES_FILE and not Path(YOUTUBE_COOKIES_FILE).is_absolute():
-    YOUTUBE_COOKIES_FILE = str(ROOT / YOUTUBE_COOKIES_FILE)
-if (not YOUTUBE_COOKIES_FILE or not Path(YOUTUBE_COOKIES_FILE).exists()) and COOKIES_PATH.exists():
-    YOUTUBE_COOKIES_FILE = str(COOKIES_PATH)  # added on the app's setup page
+    YOUTUBE_COOKIES_FILE = str(DATA_DIR / YOUTUBE_COOKIES_FILE)
 
 WORK_DIR = Path(os.getenv("CLIPPER_WORK_DIR", ROOT / "workspace"))
-OUTPUT_DIR = Path(os.getenv("CLIPPER_OUTPUT_DIR", Path.home() / "Movies" / "Clipping Tool"))
+OUTPUT_DIR = Path(os.getenv("CLIPPER_OUTPUT_DIR", system.videos_dir() / "Clips"))
+
+CAPTION_FONTS_DIR = None  # set below, once WORK_DIR exists
 
 # Whisper model: tiny, base, small, medium, large-v3, large-v3-turbo
 WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
@@ -98,20 +131,58 @@ RUNS_DIR = WORK_DIR / "runs"  # internal: titles/hashtags + temp render files pe
 
 for d in (WORK_DIR, OUTPUT_DIR, RUNS_DIR):
     d.mkdir(parents=True, exist_ok=True)
+CAPTION_FONTS_DIR = system.caption_fonts_dir(WORK_DIR, CAPTION_FONT)
+
+
+# ---------- Keys and options saved from the Setup page (stored in .env) ----------
+
+def save_env(updates: dict) -> None:
+    """Set (or, with None, remove) KEY=value lines in .env, keep everything else, and apply them right away."""
+    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+    done = set()
+    out = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+        if key in updates:
+            done.add(key)
+            if updates[key] is not None:
+                out.append(f"{key}={updates[key]}")
+            continue
+        out.append(line)
+    out += [f"{k}={v}" for k, v in updates.items() if k not in done and v is not None]
+    ENV_FILE.write_text("\n".join(out).strip() + "\n", encoding="utf-8")
+    try:
+        ENV_FILE.chmod(0o600)
+    except OSError:
+        pass
+    for k, v in updates.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = str(v)
+    reload_keys()
+
+
+def reload_keys() -> None:
+    global GEMINI_API_KEY, OPENAI_API_KEY, YOUTUBE_COOKIES_BROWSER, YOUTUBE_COOKIES_FILE
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+    YOUTUBE_COOKIES_BROWSER = (os.getenv("YOUTUBE_COOKIES_BROWSER") or "").strip().lower() or None
+    YOUTUBE_COOKIES_FILE = (os.getenv("YOUTUBE_COOKIES_FILE") or "").strip() or None
+    if YOUTUBE_COOKIES_FILE and not Path(YOUTUBE_COOKIES_FILE).is_absolute():
+        YOUTUBE_COOKIES_FILE = str(DATA_DIR / YOUTUBE_COOKIES_FILE)
 
 # ---------- Destination folder for finished clips (remembered between runs) ----------
-SETTINGS_FILE = APP_HOME / "settings.json"
+SETTINGS_FILE = DATA_DIR / "settings.json"
 
 
 def _settings() -> dict:
     import json
 
-    for f in (SETTINGS_FILE, ROOT / "settings.json"):
-        try:
-            return json.loads(f.read_text())
-        except (OSError, ValueError):
-            continue
-    return {}
+    try:
+        return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def get_destination() -> Path:
@@ -127,39 +198,5 @@ def set_destination(path: str) -> Path:
         raise PermissionError(f"Can't save files in {p}")
     s = _settings()
     s["destination"] = str(p)
-    SETTINGS_FILE.write_text(json.dumps(s, indent=2))
+    SETTINGS_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
     return p
-
-
-# ---------- First-run setup (AI key + YouTube cookies), saved in APP_HOME ----------
-
-def setup_status() -> dict:
-    try:
-        provider = llm_provider()
-    except ValueError:
-        provider = None
-    cookies = YOUTUBE_COOKIES_FILE if YOUTUBE_COOKIES_FILE and Path(YOUTUBE_COOKIES_FILE).exists() else None
-    return {"ai_provider": provider, "has_cookies": bool(cookies or YOUTUBE_COOKIES_BROWSER),
-            "captions_ok": FFMPEG != "ffmpeg",
-            "downloads_ok": FFMPEG_NET is not None}
-
-
-def _write_env(key: str, value: str) -> None:
-    lines = ENV_FILE.read_text().splitlines() if ENV_FILE.exists() else []
-    lines = [ln for ln in lines if not ln.strip().startswith(f"{key}=")] + [f"{key}={value}"]
-    ENV_FILE.write_text("\n".join(lines) + "\n")
-    ENV_FILE.chmod(0o600)
-    os.environ[key] = value
-
-
-def save_gemini_key(api_key: str) -> None:
-    global GEMINI_API_KEY
-    _write_env("GEMINI_API_KEY", api_key)
-    GEMINI_API_KEY = api_key
-
-
-def save_cookies(data: bytes) -> None:
-    global YOUTUBE_COOKIES_FILE
-    COOKIES_PATH.write_bytes(data)
-    COOKIES_PATH.chmod(0o600)
-    YOUTUBE_COOKIES_FILE = str(COOKIES_PATH)

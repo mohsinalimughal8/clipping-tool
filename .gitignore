@@ -1,24 +1,28 @@
-# Personal settings and secrets (each person adds their own on the setup page)
 .env
-*.env
-youtube_cookies.txt
-*cookies*.txt
-settings.json
-
-# Installed / generated
+.scheduler.lock
+.tools/
 .venv/
+Channels/
 __pycache__/
-*.pyc
-workspace/
+channels.json
+channels.tmp
+client_secret.json
+dist/
 output/
-.claude/
+settings.json
+tokens/
+workspace/
+youtube_cookies.txt
 
-# Clips and other video
-Youtube Clips*/
+# never share
+*.env
+*cookies*.txt
+client_secret*.json
+token*.json
+.claude/
+.DS_Store
 *.mp4
 *.mov
-*.mkv
+*.m4v
 *.webm
-*.m4a
-
-.DS_Store
+*.pyc

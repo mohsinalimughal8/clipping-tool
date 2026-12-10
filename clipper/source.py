@@ -6,17 +6,24 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import config
+from . import config, system
 
-YDL_BASE = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
-if config.FFMPEG_NET:
-    YDL_BASE["ffmpeg_location"] = config.FFMPEG_NET
-# Optional: use your own YouTube sign-in from a browser (e.g. YOUTUBE_COOKIES_BROWSER=chrome),
-# or a cookies.txt file. Helps when YouTube asks to "confirm you're not a bot".
-if config.YOUTUBE_COOKIES_FILE:
-    YDL_BASE["cookiefile"] = config.YOUTUBE_COOKIES_FILE
-elif config.YOUTUBE_COOKIES_BROWSER:
-    YDL_BASE["cookiesfrombrowser"] = (config.YOUTUBE_COOKIES_BROWSER,)
+_YDL_FIXED = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True,
+              "color": "never"}  # plain error text (colour codes showed up as junk in the app)
+
+
+def ydl_base() -> dict:
+    """yt-dlp options, rebuilt on every use so a sign-in added on the Setup page works without a restart."""
+    d = dict(_YDL_FIXED)
+    if config.FFMPEG_NET:
+        d["ffmpeg_location"] = config.FFMPEG_NET
+    # Optional: your own YouTube sign-in (a cookies.txt file, or a browser such as firefox).
+    # Helps when YouTube asks to "confirm you're not a bot".
+    if config.YOUTUBE_COOKIES_FILE and Path(config.YOUTUBE_COOKIES_FILE).exists():
+        d["cookiefile"] = config.YOUTUBE_COOKIES_FILE
+    elif config.YOUTUBE_COOKIES_BROWSER:
+        d["cookiesfrombrowser"] = (config.YOUTUBE_COOKIES_BROWSER,)
+    return d
 
 BOT_CHECK = "confirm you"  # "Sign in to confirm you're not a bot"
 
@@ -27,8 +34,8 @@ class BotCheckError(RuntimeError):
 
 def probe(path: Path) -> dict:
     out = subprocess.run(
-        [config.FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
-        capture_output=True, text=True, check=True,
+        ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, **system.NO_WINDOW,
     ).stdout
     data = json.loads(out)
     v = next(s for s in data["streams"] if s["codec_type"] == "video")
@@ -47,7 +54,7 @@ def youtube_info(url: str) -> dict:
     import yt_dlp
 
     try:
-        with yt_dlp.YoutubeDL({**YDL_BASE, "skip_download": True}) as ydl:
+        with yt_dlp.YoutubeDL({**ydl_base(), "skip_download": True}) as ydl:
             info = ydl.extract_info(url, download=False)
     except yt_dlp.utils.DownloadError as e:
         if BOT_CHECK in str(e):
@@ -68,7 +75,7 @@ def youtube_transcript(info: dict) -> list[dict] | None:
 
     cache = info["_work"] / "yt_transcript.json"
     if cache.exists():
-        return json.loads(cache.read_text()) or None
+        return json.loads(cache.read_text(encoding="utf-8")) or None
 
     lang = (info.get("language") or "").split("-")[0]
     manual = info.get("subtitles") or {}
@@ -85,14 +92,14 @@ def youtube_transcript(info: dict) -> list[dict] | None:
         orig = [k for k in auto if k.endswith("-orig")]
         track = auto.get(orig[0]) if orig else auto.get("en")
     if not track:
-        cache.write_text("[]")
+        cache.write_text("[]", encoding="utf-8")
         return None
 
     fmt = next((f for f in track if f.get("ext") == "json3"), None)
     if not fmt:
-        cache.write_text("[]")
+        cache.write_text("[]", encoding="utf-8")
         return None
-    with yt_dlp.YoutubeDL(YDL_BASE) as ydl:
+    with yt_dlp.YoutubeDL(ydl_base()) as ydl:
         data = json.loads(ydl.urlopen(fmt["url"]).read().decode("utf-8"))
 
     words = []
@@ -119,7 +126,7 @@ def youtube_transcript(info: dict) -> list[dict] | None:
     words.sort(key=lambda w: w["s"])
     for a, b in zip(words, words[1:]):  # a word ends no later than the next one starts
         a["e"] = round(max(a["s"] + 0.05, min(a["e"], b["s"])), 2)
-    cache.write_text(json.dumps(words))
+    cache.write_text(json.dumps(words), encoding="utf-8")
     return words or None
 
 
@@ -133,13 +140,13 @@ def youtube_audio(info: dict, progress=None) -> Path:
         return existing[0]
     if progress:
         progress("No YouTube captions — downloading audio only to transcribe…")
-    with yt_dlp.YoutubeDL({**YDL_BASE, "format": "ba/b", "outtmpl": str(dest / "audio.%(ext)s")}) as ydl:
+    with yt_dlp.YoutubeDL({**ydl_base(), "format": "ba/b", "outtmpl": str(dest / "audio.%(ext)s")}) as ydl:
         ydl.download([info["webpage_url"]])
     return next(dest.glob("audio.*"))
 
 
-BOT_HELP = ("YouTube asked to confirm this isn't a bot. Sign in to YouTube in Chrome, then add "
-            "YOUTUBE_COOKIES_BROWSER=chrome to the .env file so the tool uses your sign-in.")
+BOT_HELP = ("YouTube asked to confirm this isn't a bot. Open Setup → \"YouTube download sign-in\" and add your "
+            "YouTube sign-in (takes 2 minutes), then try again.")
 
 
 def download_section(url: str, info: dict, start: float, end: float, progress=None) -> Path:
@@ -158,7 +165,7 @@ def download_section(url: str, info: dict, start: float, end: float, progress=No
     if out.exists():
         return out
     opts = {
-        **YDL_BASE,
+        **ydl_base(),
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
         "merge_output_format": "mp4",
         "outtmpl": str(out.with_suffix(".%(ext)s")),

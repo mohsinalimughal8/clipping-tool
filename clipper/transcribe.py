@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from . import config
+from . import config, system
 
 
 def _extract_audio(video: Path):
@@ -12,9 +12,9 @@ def _extract_audio(video: Path):
     import numpy as np
 
     raw = subprocess.run(
-        [config.FFMPEG, "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+        ["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
          "-f", "s16le", "-acodec", "pcm_s16le", "-"],
-        capture_output=True, check=True,
+        capture_output=True, check=True, **system.NO_WINDOW,
     ).stdout
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768.0
 
@@ -38,7 +38,7 @@ def transcribe(video: Path, duration: float, progress=None) -> dict:
     Cached next to the video."""
     cache = video.parent / f"{video.stem}_transcript_{config.WHISPER_MODEL}.json"
     if cache.exists():
-        return json.loads(cache.read_text())
+        return json.loads(cache.read_text(encoding="utf-8"))
 
     model = _get_model(progress)
     audio = _extract_audio(video)
@@ -54,7 +54,7 @@ def transcribe(video: Path, duration: float, progress=None) -> dict:
             progress(f"Transcribing… {min(seg.end / duration, 1) * 100:.0f}%")
 
     result = {"language": info.language, "words": words, "sentences": _sentences(words)}
-    cache.write_text(json.dumps(result))
+    cache.write_text(json.dumps(result), encoding="utf-8")
     return result
 
 

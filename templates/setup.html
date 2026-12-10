@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup – Clipping Tool</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .sec-head { display: flex; align-items: flex-start; gap: 14px; justify-content: space-between; flex-wrap: wrap; }
+  .sec-head .lead { display: flex; gap: 14px; align-items: flex-start; min-width: 0; flex: 1; }
+  .num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800;
+         font-stretch: 110%; border: 1.5px solid var(--line-strong); color: var(--muted); }
+  .card.is-done .num { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .sec-head h2 { font-size: 20px; }
+  .tag { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 6px; white-space: nowrap; }
+  .body { margin-top: 18px; }
+  .paste { display: flex; gap: 8px; margin-top: 4px; }
+  .paste input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+  .note { background: var(--surface-2); border-radius: var(--radius-sm); border-left: 3px solid var(--line-strong); padding: 14px 16px; font-size: 14px; color: var(--muted); margin-top: 14px; }
+  .note b { color: var(--text); }
+  .drop { border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm); padding: 22px; text-align: center; color: var(--muted);
+          cursor: pointer; transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--text); color: var(--text); }
+  .choice { display: inline-flex; background: var(--surface-2); border-radius: var(--radius-sm); padding: 3px; gap: 2px; margin-bottom: 14px; }
+  .choice button { border: 0; background: transparent; padding: 6px 14px; font-size: 13px; color: var(--muted); }
+  .choice button.on { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--line-strong); }
+  .checks { display: grid; gap: 8px; margin-top: 14px; }
+  .checks div { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+  .ico { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; flex: none; }
+  .ico.ok { background: var(--ok-soft); color: var(--ok); } .ico.no { background: var(--err-soft); color: var(--err); }
+  .ico.wait { background: var(--surface-2); color: var(--muted); }
+  .kbd { font: 600 12.5px inherit; border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 6px; padding: 0 6px;
+         background: var(--surface); color: var(--text); white-space: nowrap; }
+  .done-all { display: none; }
+  .kept { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  .kept b { color: var(--text); }
+</style>
+</head>
+<body>
+{% include "_nav.html" %}
+<main class="narrow">
+  <div class="page-head">
+    <h1>Setup</h1>
+    <p class="sub">Three short steps. Only the first one is needed to make clips. Everything you add here stays on this computer.</p>
+  </div>
+  <div id="msg"></div>
+
+  <!-- 1. AI key -->
+  <section class="card" id="ai">
+    <div class="sec-head">
+      <div class="lead"><div class="num">1</div>
+        <div><h2>AI key <span class="tag">Needed to make clips</span></h2>
+          <div class="muted">The AI watches your video, finds the best moments and writes titles and hashtags. Google's Gemini has a free plan.</div></div>
+      </div>
+      <div class="row"><span id="aiBadge"></span><button type="button" data-fold="aiBody" hidden>Change key</button></div>
+    </div>
+    <div class="body" id="aiBody">
+      <div class="choice" id="provChoice">
+        <button type="button" data-p="gemini" class="on">Gemini (free, recommended)</button>
+        <button type="button" data-p="openai">OpenAI</button>
+      </div>
+      <ol class="steps" id="aiSteps-gemini">
+        <li><div class="dot">1</div><div><div class="t">Open Google AI Studio</div>
+          <div class="d">Sign in with any Google account (your normal Gmail is fine).</div>
+          <div class="act"><a class="btn" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Open Google AI Studio ↗</a></div></div></li>
+        <li><div class="dot">2</div><div><div class="t">Create a key</div>
+          <div class="d">Click <b>Create API key</b>. If it asks you to pick a project, choose any one (or let it make a new one).</div></div></li>
+        <li><div class="dot">3</div><div><div class="t">Copy it and paste it here</div>
+          <div class="d">Click the copy button next to the key, then paste it below and click <b>Save</b>.</div>
+        </div></li>
+      </ol>
+      <ol class="steps" id="aiSteps-openai" hidden>
+        <li><div class="dot">1</div><div><div class="t">Open the OpenAI website</div>
+          <div class="d">Sign in or create an account. OpenAI is paid: add a payment method under <b>Billing</b> first.</div>
+          <div class="act"><a class="btn" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Open OpenAI ↗</a></div></div></li>
+        <li><div class="dot">2</div><div><div class="t">Create a key</div>
+          <div class="d">Click <b>Create new secret key</b>, give it any name, and click <b>Create</b>.</div></div></li>
+        <li><div class="dot">3</div><div><div class="t">Copy it and paste it here</div>
+          <div class="d">You'll only see it once, so copy it now, paste it below and click <b>Save</b>.</div></div></li>
+      </ol>
+      <form class="paste" id="aiForm" autocomplete="off">
+        <input id="aiKey" type="password" placeholder="Paste your key here" spellcheck="false" autocomplete="off">
+        <button class="primary" id="aiSave" type="submit">Save</button>
+      </form>
+      <div class="muted" style="margin-top:8px">The key is checked with Google/OpenAI, then saved on this computer only. Treat it like a password.</div>
+      <div class="note"><b>Cost:</b> Gemini's free plan costs nothing (Google may use free-plan requests to improve its products and has a daily limit).
+        On a paid plan, making clips costs roughly $0.30 per hour of video.</div>
+    </div>
+  </section>
+
+  <!-- 2. YouTube posting -->
+  <section class="card" id="youtube">
+    <div class="sec-head">
+      <div class="lead"><div class="num">2</div>
+        <div><h2>YouTube posting <span class="tag">Optional, for the Scheduler</span></h2>
+          <div class="muted">Lets the tool upload and schedule videos on your YouTube channels. Takes about 10 minutes, once. It's free.</div></div>
+      </div>
+      <div class="row"><span id="ytBadge"></span><button type="button" class="ghost" data-fold="ytBody" hidden>Show guide</button></div>
+    </div>
+    <div class="body" id="ytBody">
+      <p class="muted" style="margin-top:0">Google needs you to create your own small "app" so the tool can post for you. Follow these steps exactly —
+        each button opens the right page. Use the <b>same Google account</b> that owns your YouTube channel.</p>
+      <ol class="steps">
+        <li><div class="dot">1</div><div><div class="t">Create a project</div>
+          <div class="d">Type a name such as <b>Clip Scheduler</b> and click <b>Create</b>. Wait a few seconds until it's ready.
+            If Google asks you to agree to its terms first, tick the box and continue.</div>
+          <div class="act"><a class="btn" href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Create project ↗</a></div></div></li>
+        <li><div class="dot">2</div><div><div class="t">Turn on YouTube for it</div>
+          <div class="d">Check that your new project's name is shown at the top of the page, then click <b>Enable</b>.</div>
+          <div class="act"><a class="btn" href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Turn on YouTube Data API ↗</a></div></div></li>
+        <li><div class="dot">3</div><div><div class="t">Set up the sign-in screen</div>
+          <div class="d">Click <b>Get started</b>. Fill in:
+            <br>• App name: <b>Clip Scheduler</b>, Support email: <b>your email</b> → <b>Next</b>
+            <br>• Audience: choose <b>External</b> → <b>Next</b>
+            <br>• Contact email: <b>your email</b> → <b>Next</b> → tick <b>I agree</b> → <b>Continue</b> → <b>Create</b></div>
+          <div class="act"><a class="btn" href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Open sign-in setup ↗</a></div></div></li>
+        <li><div class="dot">4</div><div><div class="t">Add yourself as a tester</div>
+          <div class="d">Under <b>Test users</b>, click <b>Add users</b>, type the Gmail address that owns your YouTube channel, and click <b>Save</b>.
+            Add more addresses if your channels are on different Google accounts.</div>
+          <div class="act"><a class="btn" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Open Audience ↗</a></div></div></li>
+        <li><div class="dot">5</div><div><div class="t">Create the key file</div>
+          <div class="d">Click <b>Create client</b>. For <b>Application type</b> choose <b>Desktop app</b>, keep any name, and click <b>Create</b>.
+            In the window that appears, click <b>Download JSON</b>. A file starting with <code>client_secret_</code> is saved in your Downloads folder.</div>
+          <div class="act"><a class="btn" href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noopener">Create client ↗</a></div></div></li>
+        <li><div class="dot">6</div><div><div class="t">Add the file here</div>
+          <div class="d">Drop that file below, or click to choose it from your Downloads folder.</div>
+          <div class="act">
+            <label class="drop" id="secretDrop"><span id="secretLabel">Drop the <b>client_secret_….json</b> file here, or click to choose it</span>
+              <input type="file" id="secretFile" accept=".json,application/json" hidden></label>
+          </div></div></li>
+      </ol>
+      <div class="note"><b>What to expect when you connect a channel:</b> Google shows "Google hasn't verified this app". That's normal — it's
+        your own app. Click <b>Continue</b>, then allow the access it asks for.
+        <br><br><b>Reconnect every 7 days:</b> while your app is in "Testing", Google asks you to sign in again every 7 days (the Scheduler shows a
+        <b>Reconnect</b> button). Videos already scheduled are not affected. To stop this, open
+        <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a> and click <b>Publish app</b> → <b>Confirm</b>.
+        If Google won't let you publish, staying in Testing is fine.</div>
+      <div class="row" style="margin-top:14px" id="ytNext" hidden>
+        <a class="btn primary" href="/scheduler">Go to the Scheduler</a>
+        <button type="button" class="ghost" id="secretReplace">Use a different file</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Download sign-in -->
+  <section class="card" id="cookies">
+    <div class="sec-head">
+      <div class="lead"><div class="num">3</div>
+        <div><h2>YouTube download sign-in <span class="tag">Only if needed</span></h2>
+          <div class="muted">Skip this unless making clips shows "YouTube asked to confirm this isn't a bot". Your sign-in fixes that.</div></div>
+      </div>
+      <span id="ckBadge"></span>
+    </div>
+    <details class="body" id="ckDetails">
+      <summary>Show the steps</summary>
+      <ol class="steps" style="margin-top:8px">
+        <li><div class="dot">1</div><div><div class="t">Add a free browser helper</div>
+          <div class="d">In <b>Chrome</b> or <b>Edge</b>, install <b>Get cookies.txt LOCALLY</b>. In <b>Firefox</b>, install <b>cookies.txt</b>.</div>
+          <div class="act row">
+            <a class="btn" href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Chrome / Edge ↗</a>
+            <a class="btn" href="https://addons.mozilla.org/firefox/addon/cookies-txt/" target="_blank" rel="noopener">Firefox ↗</a>
+          </div></div></li>
+        <li><div class="dot">2</div><div><div class="t">Save your YouTube sign-in</div>
+          <div class="d">Open <a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com</a> and make sure you're signed in.
+            Click the puzzle-piece icon in the browser's toolbar, choose the helper, then click <b>Export</b>. A <code>.txt</code> file is saved.</div></div></li>
+        <li><div class="dot">3</div><div><div class="t">Add the file here</div>
+          <div class="act">
+            <label class="drop" id="ckDrop"><span>Drop the <b>cookies .txt</b> file here, or click to choose it</span>
+              <input type="file" id="ckFile" accept=".txt,text/plain" hidden></label>
+          </div></div></li>
+      </ol>
+      <div class="note">This file works like a password for your YouTube account. It stays on this computer and is only used to download videos.
+        <span id="ckRemoveWrap" hidden><br><br><button type="button" class="danger" id="ckRemove">Remove my YouTube sign-in</button></span></div>
+    </details>
+  </section>
+
+  <!-- Checks -->
+  <section class="card">
+    <h2>Computer check</h2>
+    <div class="checks" id="checks"><div><span class="spinner"></span> Checking…</div></div>
+    <div class="kept">
+      <div><b>Your settings are kept separately from the tool.</b> Your AI key, Google sign-ins, channels and settings are saved
+        in your user account, not in the tool's folder. To update, replace the tool's files with the new version and everything stays set up.</div>
+      <div class="row" style="margin-top:10px"><span class="path" id="dataDir"></span><button type="button" id="openData">Open</button></div>
+      <div class="muted" style="margin-top:8px" id="version"></div>
+    </div>
+  </section>
+
+  <div class="card done-all" id="doneAll">
+    <div class="row"><div class="grow"><h2>You're all set 🎉</h2><div class="muted">Paste a YouTube link and make your first clips.</div></div>
+      <a class="btn primary btn-lg" href="/">Create clips</a></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+let state = null, provider = "gemini";
+
+function flash(text, kind = "err") {
+  $("msg").innerHTML = text ? `<div class="msg ${kind}">${text}</div>` : "";
+  if (text) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+async function api(method, url, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Something went wrong (${r.status}).`);
+  return j;
+}
+const badge = (ok, yes, no, kind = "") => ok ? `<span class="badge ok">${yes}</span>` : `<span class="badge ${kind}">${no}</span>`;
+
+$("openData").onclick = () => fetch("/api/setup/open-data", { method: "POST" });
+function render() {
+  const s = state;
+  $("ai").classList.toggle("is-done", s.ai.ready);
+  $("aiBadge").innerHTML = badge(s.ai.ready, `${s.ai.provider === "openai" ? "OpenAI" : s.ai.provider === "claude" ? "Claude" : "Gemini"} key ${esc(s.ai.hint)}`, "Not added yet", "warn");
+  $("aiKey").placeholder = s.ai.ready ? "Saved. Paste a new key to replace it" : "Paste your key here";
+  $("youtube").classList.toggle("is-done", s.google);
+  $("ytBadge").innerHTML = badge(s.google, s.connected ? `${s.connected} channel${s.connected === 1 ? "" : "s"} connected` : "Key file added", "Not set up");
+  $("ytNext").hidden = !s.google;
+  $("cookies").classList.toggle("is-done", s.cookies);
+  $("ckBadge").innerHTML = badge(s.cookies, "Added", "Not added");
+  $("ckRemoveWrap").hidden = !s.cookies;
+  $("doneAll").style.display = s.ai.ready ? "block" : "none";
+  fold("aiBody", s.ai.ready); fold("ytBody", s.google);
+  $("dataDir").textContent = "\u200e" + (s.data_dir || ""); $("dataDir").title = s.data_dir || "";
+  $("version").textContent = s.version ? `Clipping Tool version ${s.version}` : "";
+  if (s.tools) {
+    const t = s.tools;
+    const line = (ok, yes, no) => `<div><span class="ico ${ok ? "ok" : "no"}">${ok ? "✓" : "!"}</span>${ok ? yes : no}</div>`;
+    $("checks").innerHTML =
+      line(t.ffmpeg && t.ffprobe, "Video tools are installed", "Video tools are missing — close this window and start the tool again (it re-installs them).") +
+      line(t.captions, "Captions can be added to videos", "Captions can't be added — start the tool again to re-install the video tools.") +
+      line(t.deno, "YouTube downloader helper is installed", "The YouTube downloader helper is missing — start the tool again.") +
+      line(s.ai.ready, "AI key added", "AI key not added yet (step 1)");
+  }
+}
+
+// A finished step folds away (with a button to open it again) so the page only shows what's left to do.
+const opened = new Set();
+function fold(id, done) {
+  const btn = document.querySelector(`[data-fold="${id}"]`);
+  btn.hidden = !done;
+  $(id).hidden = done && !opened.has(id);
+  btn.textContent = $(id).hidden ? (id === "aiBody" ? "Change key" : "Show guide") : (id === "aiBody" && done ? "Keep current key" : "Hide");
+  if (id === "aiBody") $("aiKey").placeholder = done ? "Paste your new key here" : "Paste your key here";
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-fold]"); if (!b) return;
+  const id = b.dataset.fold;
+  opened.has(id) ? opened.delete(id) : opened.add(id);
+  render();
+  if (id === "aiBody" && opened.has(id)) $("aiKey").focus();
+});
+
+async function load() {
+  try { state = await api("GET", "/api/setup"); render(); } catch (e) { flash(esc(e.message)); }
+}
+
+$("provChoice").onclick = (e) => {
+  const b = e.target.closest("button[data-p]"); if (!b) return;
+  provider = b.dataset.p;
+  for (const x of $("provChoice").children) x.classList.toggle("on", x === b);
+  $("aiSteps-gemini").hidden = provider !== "gemini";
+  $("aiSteps-openai").hidden = provider !== "openai";
+};
+
+$("aiForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const key = $("aiKey").value.trim();
+  if (!key) return flash("Paste your key in the box first.");
+  const b = $("aiSave"); b.disabled = true; b.innerHTML = `<span class="spinner"></span> Checking…`;
+  try {
+    state = { ...state, ...(await api("POST", "/api/setup/ai-key", { provider, key })) };
+    const changed = opened.has("aiBody");
+    opened.delete("aiBody");
+    $("aiKey").value = ""; render();
+    flash(changed ? `Done. The tool now uses your new ${provider === "openai" ? "OpenAI" : "Gemini"} key ${esc(state.ai.hint)}. The old key is no longer used.`
+                  : `Your ${provider === "openai" ? "OpenAI" : "Gemini"} key works and is saved. <a href="/">Make your first clips</a>`, "ok");
+  } catch (err) { flash(esc(err.message)); }
+  finally { b.disabled = false; b.textContent = "Save"; }
+};
+
+function dropZone(zone, input, onFile) {
+  zone.ondragover = (e) => { e.preventDefault(); zone.classList.add("over"); };
+  zone.ondragleave = () => zone.classList.remove("over");
+  zone.ondrop = (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); };
+  input.onchange = () => { if (input.files[0]) onFile(input.files[0]); input.value = ""; };
+}
+dropZone($("secretDrop"), $("secretFile"), async (file) => {
+  const fd = new FormData(); fd.append("file", file);
+  try {
+    await api("POST", "/api/client-secret", fd);
+    await load();
+    flash(`Google key file added. Next: <a href="/scheduler">open the Scheduler</a>, add your channel and click <b>Connect YouTube</b>.`, "ok");
+  } catch (err) { flash(esc(err.message)); }
+});
+$("secretReplace").onclick = () => $("secretFile").click();
+dropZone($("ckDrop"), $("ckFile"), async (file) => {
+  const fd = new FormData(); fd.append("file", file);
+  try { state = { ...state, ...(await api("POST", "/api/setup/cookies", fd)) }; render(); flash("YouTube sign-in added. Try making clips again.", "ok"); }
+  catch (err) { flash(esc(err.message)); }
+});
+$("ckRemove").onclick = async () => {
+  if (!confirm("Remove your saved YouTube sign-in from this computer?")) return;
+  try { state = { ...state, ...(await api("DELETE", "/api/setup/cookies")) }; render(); flash("Removed.", "ok"); }
+  catch (err) { flash(esc(err.message)); }
+};
+
+if (location.hash === "#cookies") $("ckDetails").open = true;
+if (location.hash === "#youtube") opened.add("ytBody");
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start here · Clipping Tool</title>
+<style>
+  :root { --bg:#f7f7f8; --surface:#fff; --surface-2:#f2f2f4; --text:#0b0b0f; --muted:#6b6b76; --line:#e8e8ec; --brand:#ff3355;
+          --ok:#138a4a; --ok-soft:#e9f7ef; --warn:#b56a00; --warn-soft:#fff6e5; --link:#2f5bd8; color-scheme: light; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0c0c0f; --surface:#15151a; --surface-2:#1d1d23; --text:#f3f3f6; --muted:#a0a0ab; --line:#26262d; --brand:#ff4d6a;
+            --ok:#4ad38a; --ok-soft:#10261a; --warn:#f4b44a; --warn-soft:#2a2010; --link:#8aa8ff; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 96px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; margin-bottom: 28px; }
+  .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--brand); display: grid; place-items: center; }
+  .mark svg { width: 12px; height: 12px; fill: #fff; margin-left: 2px; }
+  h1 { font-size: 34px; line-height: 1.15; letter-spacing: -.025em; margin: 0 0 10px; }
+  h2 { font-size: 21px; letter-spacing: -.015em; margin: 0 0 12px; }
+  h3 { font-size: 16px; margin: 20px 0 6px; }
+  p { margin: 0 0 12px; } .sub { color: var(--muted); font-size: 18px; }
+  a { color: var(--link); }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 24px; margin: 18px 0; }
+  ol.steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 0 0 18px 44px; }
+  ol.steps > li:last-child { padding-bottom: 0; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: -1px; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--surface-2); display: grid; place-items: center; font-weight: 700; font-size: 13px; color: var(--muted); }
+  ul { padding-left: 20px; margin: 6px 0 12px; } li { margin: 4px 0; }
+  .tabs { display: inline-flex; background: var(--surface-2); border-radius: 12px; padding: 4px; gap: 2px; margin-bottom: 18px; }
+  .tabs button { font: inherit; font-weight: 600; font-size: 15px; border: 0; background: transparent; color: var(--muted);
+                 padding: 8px 18px; border-radius: 9px; cursor: pointer; }
+  .tabs button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .note { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; color: var(--muted); font-size: 15px; margin: 12px 0; }
+  .note b { color: var(--text); }
+  .warn { background: var(--warn-soft); color: var(--warn); }
+  .warn b { color: inherit; }
+  .file { font-weight: 700; white-space: nowrap; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
+  details { border-top: 1px solid var(--line); padding: 12px 0; } details:first-of-type { border-top: 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p, details ul { margin-top: 8px; color: var(--muted); }
+  .req { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 600px) { .req { grid-template-columns: 1fr; } h1 { font-size: 28px; } }
+  .req div { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; font-size: 15px; }
+  .req b { display: block; margin-bottom: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="logo"><span class="mark"><svg viewBox="0 0 10 12"><path d="M0 0l10 6-10 6z"/></svg></span>Clipping Tool</div>
+  <h1>Start here</h1>
+  <p class="sub">Turn long videos into YouTube Shorts with captions, titles and hashtags, and schedule them on your channels.
+    No technical knowledge needed. Follow the steps below once.</p>
+
+  <div class="card">
+    <h2>What you need</h2>
+    <div class="req">
+      <div><b>A Windows or Mac computer</b>Windows 10 or 11 (64-bit), or a Mac with macOS 13 or newer (Intel Macs: macOS 14 or newer).</div>
+      <div><b>Internet and some space</b>About 3 GB free disk space. The first start downloads what the tool needs.</div>
+      <div><b>A Google account</b>Your normal Gmail works. It's used for the free AI key.</div>
+      <div><b>Optional: a YouTube channel</b>Only if you want the tool to upload and schedule your clips.</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>1. Start the tool</h2>
+    <div class="tabs" id="osTabs"><button data-os="win">Windows</button><button data-os="mac">Mac</button></div>
+
+    <div data-for="win">
+      <ol class="steps">
+        <li><b>Unzip the download first.</b> Right-click the <span class="file">Clipping Tool.zip</span> file → <b>Extract All…</b> → <b>Extract</b>.
+          Move the extracted folder wherever you like (for example, your Documents folder). Don't run the tool from inside the zip.</li>
+        <li>Open the folder and double-click <span class="file">Start Clipping Tool.bat</span>.
+          <div class="note"><b>If Windows says "Windows protected your PC":</b> click <b>More info</b>, then <b>Run anyway</b>.
+            This shows for any new program that isn't from the Microsoft Store.</div></li>
+        <li>A black window opens. <b>The first time, it sets everything up (about 5–10 minutes).</b> Leave it alone until your web browser
+          opens the tool by itself.</li>
+        <li><b>Keep the black window open</b> while you use the tool (you can minimise it). Closing it stops the tool.</li>
+      </ol>
+    </div>
+
+    <div data-for="mac">
+      <ol class="steps">
+        <li><b>Unzip the download</b> by double-clicking <span class="file">Clipping Tool.zip</span>. Move the <b>Clipping Tool</b> folder wherever you like
+          (for example, your Documents folder).</li>
+        <li>Open the folder and double-click <span class="file">Start Clipping Tool.command</span>.
+          <div class="note"><b>If your Mac says it "can't be opened" or "Apple could not verify" it:</b> click <b>Done</b> (or <b>OK</b>). Then open
+            <b>System Settings → Privacy &amp; Security</b>, scroll down, and next to "Start Clipping Tool.command was blocked" click <b>Open Anyway</b>.
+            Enter your Mac password if asked, then click <b>Open</b>. You only do this once.
+            <br><br>On older Macs you can instead right-click (or Control-click) the file, choose <b>Open</b>, then click <b>Open</b> again.</div></li>
+        <li>A Terminal window opens. <b>The first time, it sets everything up (about 5–10 minutes).</b> Leave it alone until your web browser
+          opens the tool by itself.</li>
+        <li><b>Keep the Terminal window open</b> while you use the tool (you can minimise it). Closing it stops the tool.</li>
+      </ol>
+    </div>
+
+    <div class="note">Next time, just double-click <b>Start Clipping Tool</b> again. It opens in a few seconds. If the browser doesn't open,
+      go to <a href="http://127.0.0.1:5050">http://127.0.0.1:5050</a> yourself.</div>
+  </div>
+
+  <div class="card">
+    <h2>2. Add your free AI key (2 minutes)</h2>
+    <p>The tool opens on the <b>Setup</b> page. Step 1 there shows you exactly what to click:</p>
+    <ol class="steps">
+      <li>Click <b>Open Google AI Studio</b> and sign in with your Google account.</li>
+      <li>Click <b>Create API key</b>, then copy the key.</li>
+      <li>Paste it into the box on the Setup page and click <b>Save</b>. The tool checks it and tells you it's ready.</li>
+    </ol>
+    <div class="note">That's all you need to start making clips. The key is saved only on your computer. Keep it private, like a password.</div>
+  </div>
+
+  <div class="card">
+    <h2>3. Make clips</h2>
+    <ol class="steps">
+      <li>Open <b>Create clips</b> (top of the page).</li>
+      <li>Paste a YouTube link, or drop a video file from your computer.</li>
+      <li>Choose where to save the clips (or pick one of your channels), then click <b>Create clips</b>.</li>
+    </ol>
+    <p class="note">You'll see each step as it happens. A one-hour video usually takes a few minutes. The first time, the tool also downloads its
+      speech-to-text model (about 500 MB, once). Each clip is saved as a video plus a <code>.txt</code> file with its title, description and hashtags.</p>
+  </div>
+
+  <div class="card">
+    <h2>4. Optional: post to YouTube automatically</h2>
+    <p>To let the tool upload and schedule clips on your channels:</p>
+    <ol class="steps">
+      <li>Open <b>Setup</b> and follow <b>step 2, YouTube posting</b>. It takes about 10 minutes, once. Each button opens the exact Google page,
+        and the guide says what to click. At the end, you add a small file you downloaded from Google.</li>
+      <li>Open <b>Scheduler</b>, type your channel's name, and click <b>Add channel</b>.</li>
+      <li>Click <b>Connect YouTube</b> and sign in with the Google account that owns the channel. When Google says "Google hasn't verified this app",
+        click <b>Continue</b>. It's your own app, so that message is normal.</li>
+      <li>Put videos in the channel's folder (or choose the channel under "Save clips to" when making clips), then click <b>Schedule</b>.</li>
+    </ol>
+    <div class="note"><b>Your computer only needs to be on while uploading.</b> Each video gets its own publish time, and YouTube posts it then by
+      itself. Turn on <b>Auto-schedule</b> to upload new videos as soon as they appear in the folder (while the tool is running).</div>
+    <div class="note warn"><b>Limits:</b> Google allows about 100 uploads a day for your project, and the tool never goes over it. Posting a few
+      Shorts a day per channel looks most natural.</div>
+  </div>
+
+  <div class="card">
+    <h2>Updating to a new version</h2>
+    <p>Your AI key, Google sign-ins, channels and settings are not stored in the tool's folder. They're kept in your user account,
+      so a new version picks them up by itself and you don't set anything up again.</p>
+    <ol class="steps">
+      <li><div class="dot">1</div><div><div class="t">Close the tool</div>
+        <div class="d">Close the black (Windows) or Terminal (Mac) window.</div></div></li>
+      <li><div class="dot">2</div><div><div class="t">Unzip the new version</div>
+        <div class="d">Right-click the new zip and choose <b>Extract All</b> (Windows), or double-click it (Mac). Open the
+          <b>Clipping Tool</b> folder that appears.</div></div></li>
+      <li><div class="dot">3</div><div><div class="t">Copy its files into your current Clipping Tool folder</div>
+        <div class="d">Select everything inside the new folder, copy it, and paste it into the folder you've been using.
+          When asked, choose <b>Replace the files in the destination</b> (Windows) or <b>Replace</b> (Mac).</div></div></li>
+      <li><div class="dot">4</div><div><div class="t">Start it as usual</div>
+        <div class="d">Double-click <b>Start Clipping Tool</b>. It takes a minute longer than normal the first time while it updates.
+          Setup shows the version number at the bottom of "Computer check".</div></div></li>
+    </ol>
+    <p class="d" style="color:var(--muted)">Using the new folder instead of the old one also works: your setup comes along.
+      Just don't keep clips you care about inside the tool's folder.</p>
+  </div>
+
+  <div class="card">
+    <h2>Problems?</h2>
+    <details><summary>The black/Terminal window says it couldn't download something</summary>
+      <p>Check your internet connection, close the window, and double-click <b>Start Clipping Tool</b> again. It continues where it stopped.
+        Work or school networks sometimes block downloads; try at home.</p></details>
+    <details><summary>The browser didn't open</summary>
+      <p>Open your browser and go to <a href="http://127.0.0.1:5050">http://127.0.0.1:5050</a>. If the window says a different address
+        (like 5051), use that one.</p></details>
+    <details><summary>A YouTube link fails, for example "YouTube changed something on its side"</summary>
+      <p>YouTube changes how its videos are delivered every few weeks, and the downloader inside the tool has to catch up. Close the tool's
+        window and double-click <b>Start Clipping Tool</b> again: every start fetches the newest downloader. If it still fails, try again
+        the next day; fixes usually arrive within a day or two. Downloading the video yourself and dropping the file in works in the meantime.</p></details>
+    <details><summary>To change the AI key</summary>
+      <p>Open <b>Setup</b>, click <b>Change key</b> next to "AI key", paste the new key and click <b>Save</b>. The tool uses the new key straight away.</p></details>
+    <details><summary>"YouTube asked to confirm this isn't a bot"</summary>
+      <p>Open <b>Setup → YouTube download sign-in</b> and follow the three short steps. It lets the tool use your YouTube sign-in for downloads.</p></details>
+    <details><summary>The Scheduler shows "Reconnect"</summary>
+      <p>Click <b>Reconnect</b> and sign in again. While your Google app is in "Testing", Google asks for this every 7 days. Videos already scheduled
+        still go live on time. To stop it, see the note at the end of Setup step 2.</p></details>
+    <details><summary>"Access blocked" or "has not completed the Google verification process" when connecting</summary>
+      <p>Your Gmail address isn't in the list of testers yet. Do <b>Setup → YouTube posting → step 4</b> (Add yourself as a tester) and try again.</p></details>
+    <details><summary>I moved the folder, or want to give the tool to someone else</summary>
+      <p>Moving it is fine. Double-click <b>Start Clipping Tool</b> and it re-does the one-time setup for the new place, and your settings stay.
+        You can also give the folder or the zip to someone else safely: your keys and sign-ins aren't in it. They set up their own in Setup.
+        Setting up a different computer of your own means doing Setup once on that computer.</p></details>
+    <details><summary>How do I stop the tool?</summary>
+      <p>Close the black (Windows) or Terminal (Mac) window. On a Mac, if it asks "Do you want to terminate running processes?", click <b>Terminate</b>.</p></details>
+    <details><summary>How much does it cost?</summary>
+      <p>The tool is free. Gemini's free plan costs nothing (it has a daily limit). On a paid Gemini plan, clips cost about $0.30 per hour of video.
+        YouTube uploading is free.</p></details>
+  </div>
+
+  <p style="color:var(--muted);font-size:14px">Only make clips from videos you own or have permission to reuse.</p>
+</main>
+<script>
+  const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+  function show(os) {
+    for (const b of document.querySelectorAll("#osTabs button")) b.classList.toggle("on", b.dataset.os === os);
+    for (const d of document.querySelectorAll("[data-for]")) d.hidden = d.dataset.for !== os;
+  }
+  document.getElementById("osTabs").onclick = (e) => { const b = e.target.closest("button"); if (b) show(b.dataset.os); };
+  show(isMac ? "mac" : "win");
+</script>
+</body>
+</html>

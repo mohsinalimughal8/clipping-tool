@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduler – Clipping Tool</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .who { display: flex; gap: 12px; align-items: center; min-width: 0; }
+  .who img, .who .avatar { width: 44px; height: 44px; border-radius: 50%; flex: none; }
+  .who .avatar { background: var(--surface-2); display: grid; place-items: center; font-weight: 700; color: var(--muted); }
+  .who h2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .settings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 14px 0; }
+  .settings label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  @media (max-width: 720px) { .settings { grid-template-columns: repeat(2, 1fr); } }
+  .chan { color: var(--muted); font-size: 12px; font-weight: 600; margin-right: 6px; }
+  .status-line { color: var(--muted); font-size: 13.5px; margin-top: 2px; }
+  .foot { display: flex; gap: 12px; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; margin-top: 18px;
+          padding-top: 16px; border-top: 1px solid var(--line); }
+  .ov-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  #addForm input { max-width: 420px; }
+</style>
+</head>
+<body>
+{% include "_nav.html" %}
+<main>
+  <div class="page-head">
+    <h1>Scheduler</h1>
+    <p class="sub">Each channel has its own folder. Click <b>Schedule</b> and every video in it is uploaded to YouTube with its own
+      publish time. YouTube then posts them on schedule, even when this computer is off. Files are deleted once each video is
+      live, and a video is never uploaded twice.</p>
+  </div>
+
+  <div id="msg"></div>
+
+  <div class="panel" id="setup" hidden>
+    <h2>Getting started</h2>
+    <ol class="steps" id="steps"></ol>
+  </div>
+
+  <div class="panel overview" id="overview" hidden>
+    <div class="ov-head">
+      <h2>Overview</h2>
+      <button class="primary" id="scheduleAll">Schedule every channel now</button>
+    </div>
+    <div class="stats" id="ovStats"></div>
+    <details id="ovUpDetails"><summary>Going live next</summary><ul class="list up" id="ovUp"></ul></details>
+  </div>
+
+  <div class="panel">
+    <h2>Add a channel</h2>
+    <p class="muted" style="margin:4px 0 14px">Gives the channel its own folder. Then click <b>Connect YouTube</b> and sign in with the Google account that owns that channel.</p>
+    <form class="row" id="addForm">
+      <input class="grow" id="newName" placeholder="Channel name, e.g. Speed Clips" required>
+      <button class="primary" type="submit">Add channel</button>
+    </form>
+  </div>
+
+  <div id="channels"></div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                                   .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+let editing = false, data = null;
+
+function flash(text, kind = "err") {
+  $("msg").innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : "";
+}
+const qs = new URLSearchParams(location.search);
+if (qs.get("error")) flash(qs.get("error"));
+if (qs.has("connected")) flash(`Connected to “${qs.get("connected")}”. Put videos in its folder, then click Schedule all now.`, "ok");
+if (qs.toString()) history.replaceState(null, "", "/scheduler");
+
+async function api(method, url, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body) { opts.body = JSON.stringify(body); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Request failed (${r.status})`);
+  return j;
+}
+
+function when(ts) {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000), now = new Date();
+  const mins = Math.round((d - now) / 60000);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const day = d.toDateString() === now.toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ";
+  if (mins > 0 && mins < 60) return `${day}${t} (in ${mins} min)`;
+  return day + t;
+}
+
+function statusBadge(c) {
+  if (!c.youtube) return `<span class="badge">Not connected</span>`;
+  if (c.needs_reconnect) return `<span class="badge err">Reconnect needed</span>`;
+  if (c.uploading) return `<span class="badge ok">Uploading</span>`;
+  if ((c.paused_until && c.paused_until * 1000 > Date.now()) || (c.allowance.resumes && c.allowance.waiting))
+    return `<span class="badge warn">Waiting for YouTube's daily limit · continues ${when(c.allowance.resumes || c.paused_until)}</span>`;
+  if (c.force) return `<span class="badge ok">Scheduling…</span>`;
+  if (!c.enabled) return `<span class="badge">Auto-schedule off</span>`;
+  return `<span class="badge ok">Auto-schedule on</span>`;
+}
+
+function full(ts) {
+  if (!ts) return "—";
+  return new Date(ts * 1000).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+const GOOGLE_STEPS = `<div class="act" style="margin-top:10px"><a class="btn primary" href="/setup#youtube">Open the step-by-step guide</a></div>`;
+
+function renderSetup() {
+  const chs = data.channels;
+  const connected = chs.filter((c) => c.youtube && !c.needs_reconnect);
+  const steps = [
+    ["Connect this tool to Google", "A one-time setup in Google, about 10 minutes. The guide shows every click.", data.client_secret, GOOGLE_STEPS],
+    ["Add your channels", "One per YouTube channel. Each gets its own folder.", chs.length > 0, ""],
+    ["Connect each channel to YouTube", "Click Connect YouTube on a channel and sign in. If your Google account has several channels, pick the right one.", connected.length > 0, ""],
+    ["Fill a folder and schedule", "Put videos in a channel's folder (or pick the channel in the Clipper), then click Schedule all now.", chs.some((c) => c.posted_count > 0), ""],
+  ];
+  const cur = steps.findIndex((st) => !st[2]);
+  $("setup").hidden = cur === -1;
+  if (cur === -1) return;
+  $("steps").innerHTML = steps.map(([t, d, done, extra], i) =>
+    `<li class="${done ? "done" : i === cur ? "now" : ""}"><div class="dot">${done ? "✓" : i + 1}</div>
+      <div style="min-width:0;flex:1"><div class="t">${t}</div><div class="d">${d}</div>${i === cur ? extra : ""}</div></li>`).join("");
+}
+
+function renderOverview() {
+  const chs = data.channels;
+  $("overview").hidden = !chs.some((c) => c.youtube);
+  const waiting = chs.reduce((n, c) => n + c.queue_count, 0);
+  const sched = chs.flatMap((c) => c.scheduled.map((h) => ({ ...h, ch: c.name }))).sort((a, b) => a.publish_at - b.publish_at);
+  const total = chs.reduce((n, c) => n + c.scheduled_count, 0);
+  $("ovStats").innerHTML = `
+    <div class="stat"><div class="k">In folders</div><div class="v">${waiting}</div></div>
+    <div class="stat"><div class="k">Uploads today</div><div class="v">${data.uploads_today} / ${data.daily_uploads}</div></div>
+    <div class="stat"><div class="k">Scheduled</div><div class="v">${total}</div></div>
+    <div class="stat"><div class="k">Next live</div><div class="v">${sched.length ? full(sched[0].publish_at) : "—"}</div></div>`;
+  $("ovUp").innerHTML = sched.slice(0, 10).map((h) =>
+    `<li><span><span class="chan">${esc(h.ch)}</span><a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.title)}</a></span><span>${full(h.publish_at)}</span></li>`).join("")
+    || `<li><span class="muted">Nothing scheduled yet.</span><span></span></li>`;
+  const ready = chs.filter((c) => c.youtube && !c.needs_reconnect && !c.force && c.allowance.allowed > 0);
+  const can = Math.min(ready.reduce((n, c) => n + c.allowance.allowed, 0), Math.max(0, data.daily_uploads - data.uploads_today));
+  $("scheduleAll").disabled = !can;
+  $("scheduleAll").textContent = can ? `Schedule every channel now (${can} videos)` : "Nothing to schedule now";
+}
+
+$("scheduleAll").onclick = async () => {
+  const ready = data.channels.filter((c) => c.youtube && !c.needs_reconnect && !c.force && c.allowance.allowed > 0);
+  const n = Math.min(ready.reduce((k, c) => k + c.allowance.allowed, 0), Math.max(0, data.daily_uploads - data.uploads_today));
+  if (!confirm(`Upload and schedule ${n} video(s) across ${ready.length} channel(s)? Keep this computer on until every channel says “All caught up”. Videos are deleted from the folders once uploaded.`)) return;
+  try { for (const c of ready) await api("POST", `/api/channels/${c.id}/post-now`); flash("Scheduling started. You can watch progress on each channel below.", "ok"); refresh(); }
+  catch (err) { flash(err.message); }
+};
+
+function render() {
+  renderSetup();
+  renderOverview();
+  $("channels").innerHTML = data.channels.map((c) => {
+    const yt = c.youtube;
+    const connect = !yt || c.needs_reconnect
+      ? `<a class="btnlink primary" href="/oauth/start/${c.id}" ${data.client_secret ? "" : 'onclick="flash(\'Do the Setup step first.\');return false"'}>${yt ? "Reconnect" : "Connect YouTube"}</a>`
+      : `<button data-act="disconnect" data-id="${c.id}">Disconnect</button>`;
+    const up = c.uploading ? `<div class="muted">Uploading “${esc(c.uploading.title)}” ${c.uploading.pct}%${c.uploading.publish_at ? `, goes live ${full(c.uploading.publish_at)}` : ""}</div>
+      <div class="bar"><div style="width:${c.uploading.pct}%"></div></div>` : "";
+    const queue = c.queue.length ? `<ul class="list">${c.queue.map((q, i) =>
+      `<li><span>${i + 1}. ${esc(q.title)}</span><span>${q.publish_at ? "would go live " + full(q.publish_at) : esc(q.file)}</span></li>`).join("")}</ul>
+      ${c.queue_count > c.queue.length ? `<p class="muted">…and ${c.queue_count - c.queue.length} more</p>` : ""}`
+      : `<p class="muted">No videos waiting. Put .mp4 files in the folder, or click “Send new clips here” and make clips on the Create clips page.</p>`;
+    const sched = c.scheduled.length ? `<ul class="list">${c.scheduled.map((h) =>
+      `<li><span><a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.title)}</a></span><span>${h.publish_at * 1000 <= Date.now() ? "live soon — checking YouTube" : full(h.publish_at)}</span></li>`).join("")}</ul>
+      <p class="muted">These files stay in the folder until each video is live, then they're deleted.</p>`
+      : `<p class="muted">Nothing waiting to go live.</p>`;
+    const hist = c.history.length ? `<ul class="list">${c.history.map((h) =>
+      `<li><span>${h.duplicate ? `Removed duplicate: ${esc(h.title)}` :
+        `<a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.title)}</a>${h.privacy && h.privacy !== c.privacy ? ` <span class="badge warn">${esc(h.privacy)}</span>` : ""}`}</span>
+        <span>uploaded ${full(h.posted_at)}${h.publish_at ? `, live ${full(h.publish_at)}` : ""}</span></li>`).join("")}</ul>`
+      : `<p class="muted">Nothing uploaded yet.</p>`;
+    const sel = (v, opts) => opts.map(([k, l]) => `<option value="${k}" ${String(v) === k ? "selected" : ""}>${l}</option>`).join("");
+    const isDest = data.destination === c.folder;
+    const al = c.allowance;
+    const canPost = yt && !c.needs_reconnect && !c.force && al.allowed > 0;
+    const postLabel = c.force ? "Scheduling…" : al.allowed > 0 ? `Schedule ${al.allowed} now` : "Nothing to schedule";
+    const limitNote = c.force ? "" : al.allowed > 0 && al.allowed < al.waiting
+      ? (al.reason || `${al.waiting - al.allowed} more can be scheduled after the daily limit resets (${full(data.quota_resets)}).`)
+      : al.allowed === 0 && al.waiting ? al.reason : "";
+    return `<div class="panel" data-ch="${c.id}">
+      <div class="head">
+        <div class="who">${yt && yt.thumbnail ? `<img src="${esc(yt.thumbnail)}" alt="">` : `<div class="avatar">${esc((c.name || "?").trim().charAt(0).toUpperCase())}</div>`}
+          <div style="min-width:0"><h2>${esc(c.name)} ${statusBadge(c)}</h2>
+          <div class="muted">${yt ? `YouTube: <a href="https://youtube.com/channel/${esc(yt.channel_id)}" target="_blank" rel="noopener">${esc(yt.title)}</a>` : "No YouTube channel connected"}</div></div>
+        </div>
+        <div class="row">
+          <label class="toggle"><input type="checkbox" data-set="enabled" ${c.enabled ? "checked" : ""} ${yt && !c.needs_reconnect ? "" : "disabled"}> Auto-schedule</label>
+          ${connect}
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <span class="path" title="${esc(c.folder)}">&lrm;${esc(c.folder)}${c.folder_exists ? "" : " (missing!)"}</span>
+        <button data-act="open" data-id="${c.id}">Open folder</button>
+        <button data-act="choose" data-id="${c.id}">Change folder…</button>
+        <button data-act="use" data-id="${c.id}" ${isDest ? "disabled" : ""}>${isDest ? "New clips go here ✓" : "Send new clips here"}</button>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="k">In folder</div><div class="v">${c.queue_count} video${c.queue_count === 1 ? "" : "s"}</div></div>
+        <div class="stat"><div class="k">On YouTube</div><div class="v">${c.scheduled_count}</div></div>
+        <div class="stat"><div class="k">Last goes live</div><div class="v">${full(c.scheduled_until)}</div></div>
+        <div class="stat"><div class="k">Uploaded</div><div class="v">${c.posted_count}</div></div>
+      </div>
+      <div class="status-line">${esc(c.status || "")}</div>
+      ${c.last_error ? `<div class="msg err" style="margin:8px 0 0;font-weight:500">${esc(c.last_error)}</div>` : ""}
+      ${c.warning ? `<div class="msg err" style="margin:8px 0 0;font-weight:500">${esc(c.warning)}</div>` : ""}
+      ${c.skipped.length ? `<div class="muted">Skipped after repeated failures: ${c.skipped.map(esc).join(", ")}</div>` : ""}
+      ${up}
+      <details><summary>Publishing settings</summary>
+        <div class="settings">
+          <div><label>Hours between publish times</label><input type="number" min="0.25" step="0.25" data-set="interval_hours" value="${c.interval_minutes / 60}"></div>
+          <div><label>Random offset (± min)</label><input type="number" min="0" max="120" data-set="jitter_minutes" value="${c.jitter_minutes}"></div>
+          <div><label>Max going live per day</label><input type="number" min="1" max="50" data-set="daily_limit" value="${c.daily_limit}"></div>
+          <div><label>Visibility</label><select data-set="privacy">${sel(c.privacy, [["public", "Public on schedule"], ["unlisted", "Unlisted now (no schedule)"], ["private", "Private now (no schedule)"]])}</select></div>
+          <div><label>Publish only from</label><input type="time" data-set="window_start" value="${c.window_start}"></div>
+          <div><label>until</label><input type="time" data-set="window_end" value="${c.window_end}"></div>
+          <div><label>Category</label><select data-set="category_id">${sel(c.category_id, [["24", "Entertainment"], ["20", "Gaming"], ["23", "Comedy"], ["17", "Sports"], ["22", "People & Blogs"], ["10", "Music"], ["27", "Education"], ["28", "Science & Tech"], ["25", "News & Politics"]])}</select></div>
+          <div><label>Channel name</label><input data-set="name" value="${esc(c.name)}"></div>
+          <label class="check"><input type="checkbox" data-set="notify" ${c.notify ? "checked" : ""}> Notify subscribers</label>
+          <label class="check"><input type="checkbox" data-set="made_for_kids" ${c.made_for_kids ? "checked" : ""}> Made for kids</label>
+        </div>
+        <div class="muted">Times use this computer's clock. Publish times continue from the last scheduled video, spaced by the hours
+          above and shifted randomly by up to the offset. When a day is full, the next video goes to the next day's window.
+          Auto-schedule uploads new videos as soon as they land in the folder, whenever the app is running.</div>
+      </details>
+      <details ${c.queue_count ? "open" : ""}><summary>In the folder, waiting to upload (${c.queue_count})</summary>${queue}</details>
+      <details><summary>Scheduled on YouTube (${c.scheduled_count})</summary>${sched}</details>
+      <details><summary>Recently uploaded</summary>${hist}</details>
+      <div class="foot">
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="row">
+            <button class="primary" data-act="post" data-id="${c.id}" data-n="${c.allowance.allowed}" ${canPost ? "" : "disabled"}>${postLabel}</button>
+            <button data-act="post1" data-id="${c.id}" ${canPost ? "" : "disabled"}>Schedule 1 (test)</button>
+          </div>
+          ${limitNote ? `<div class="muted">${esc(limitNote)}</div>` : ""}
+        </div>
+        <button class="ghost danger" data-act="remove" data-id="${c.id}">Remove channel</button>
+      </div>
+    </div>`;
+  }).join("") || `<div class="panel empty"><div class="big">No channels yet</div>Add your first channel above.</div>`;
+}
+
+let lastJson = "", pressing = false;
+async function refresh() {
+  if (editing || pressing) return;
+  try {
+    const fresh = await api("GET", "/api/channels");
+    if (editing || pressing) return;  // the user started clicking while this request was in flight
+    const json = JSON.stringify(fresh);
+    data = fresh;
+    if (json === lastJson) return;  // nothing changed: don't rebuild the cards under the user's mouse
+    lastJson = json; render();
+  } catch (e) { flash(e.message); }
+}
+// Don't rebuild the page between mouse-down and the click/change it leads to (that swallowed toggle clicks).
+document.addEventListener("pointerdown", (e) => { if (e.target.closest("[data-set], button, label")) pressing = true; }, true);
+document.addEventListener("pointerup", () => setTimeout(() => { pressing = false; }, 400), true);
+
+$("addForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try { await api("POST", "/api/channels", { name: $("newName").value }); $("newName").value = ""; flash(""); refresh(); }
+  catch (err) { flash(err.message); }
+};
+
+
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]"); if (!b) return;
+  const id = b.dataset.id, act = b.dataset.act;
+  const name = data.channels.find((c) => c.id === id)?.name;
+  try {
+    if (act === "remove" && !confirm(`Remove “${name}” from the scheduler? Its folder and videos stay on disk.`)) return;
+    if (act === "disconnect" && !confirm(`Disconnect “${name}” from YouTube? Posting stops until you connect again.`)) return;
+    if (act === "post1" && !confirm(`Upload and schedule just the next video for “${name}”, as a test? Check it in YouTube Studio afterwards — it should say “Scheduled”.`)) return;
+    if (act === "post" && !confirm(`Upload and schedule ${b.dataset.n} video(s) from “${name}”'s folder now? Keep this computer on until it says “All caught up”. Each video and its .txt are deleted from the folder once the video is live on YouTube.`)) return;
+    b.disabled = true;
+    const routes = { open: ["POST", "folder/open"], choose: ["POST", "folder/choose"], use: ["POST", "use"],
+                     post: ["POST", "post-now"], post1: ["POST", "post-now"], disconnect: ["POST", "disconnect"], remove: ["DELETE", ""] };
+    const [m, path] = routes[act];
+    await api(m, `/api/channels/${id}${path ? "/" + path : ""}`, act === "post1" ? { count: 1 } : undefined);
+    if (act === "use") flash(`New clips from the Clipper will now be saved in “${name}”'s folder.`, "ok");
+    pressing = false; lastJson = ""; refresh();
+  } catch (err) { flash(err.message); b.disabled = false; }
+});
+
+document.addEventListener("focusin", (e) => { if (e.target.closest("[data-set]")) editing = true; });
+document.addEventListener("focusout", (e) => { if (e.target.closest("[data-set]")) setTimeout(() => editing = false, 300); });
+document.addEventListener("change", async (e) => {
+  const el = e.target.closest("[data-set]"); if (!el) return;
+  const id = el.closest("[data-ch]").dataset.ch;
+  editing = true;
+  let key = el.dataset.set, val = el.type === "checkbox" ? el.checked : el.value;
+  if (key === "interval_hours") { key = "interval_minutes"; val = Math.round(parseFloat(val) * 60); }
+  if (["jitter_minutes", "daily_limit"].includes(key)) val = parseInt(val, 10);
+  if (key === "enabled" && val && !confirm("Turn on auto-schedule? Videos in the folder are uploaded and scheduled straight away, and deleted from the folder once they're live on YouTube.")) {
+    el.checked = false; editing = false; return;
+  }
+  try { await api("PATCH", `/api/channels/${id}`, { [key]: val }); flash(""); }
+  catch (err) { flash(err.message); }
+  editing = false; pressing = false; lastJson = ""; refresh();
+});
+
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

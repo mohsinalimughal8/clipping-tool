@@ -49,15 +49,36 @@ def _run_url(url, max_clips, mode, caption_position, progress, dest):
         raise ValueError(f"Video is only {duration:.0f}s — too short to clip.")
     progress(f"“{title}” — {duration / 3600:.1f} hours" if duration >= 3600 else f"“{title}” — {duration / 60:.0f} min")
 
-    progress("Fetching the transcript (no download)…")
-    words = source.youtube_transcript(info)
-    if not words:
-        audio = source.youtube_audio(info, progress)
-        words = transcribe.transcribe(audio, duration, progress)["words"] or None
+    progress("Fetching YouTube's subtitles (no download)…")
+    try:
+        words = source.youtube_transcript(info)
+    except Exception as e:  # subtitles are a timing aid, never a reason to stop
+        source.log_error(info, f"subtitles: {e!r}")
+        words = None
 
     page = info.get("webpage_url") or url
-    if info.get("extractor_key") == "Youtube":
+    is_youtube = info.get("extractor_key") == "Youtube"
+    # Gemini watches YouTube videos online, so it doesn't need the audio downloaded first. Download and transcribe
+    # the audio only when nothing else can read the video: another AI, another site, or past Gemini's watch limit.
+    gemini_watches = is_youtube and config.llm_provider() == "gemini" and duration <= highlights.GEMINI_VIDEO_MAX
+
+    def local_transcript():
+        audio = source.youtube_audio(info, progress)
+        return transcribe.transcribe(audio, duration, progress)["words"] or None
+
+    if not words and not gemini_watches:
+        words = local_transcript()
+    elif not words:
+        progress("No subtitles on this video, so Gemini will watch and listen to it directly (nothing is downloaded).")
+
+    if is_youtube:
         picks = highlights.find_highlights_youtube(page, info, words, max_clips, progress)
+        if not picks and not words and gemini_watches and info.get("_watch_failures"):
+            # Watching didn't work out (e.g. the free plan's daily video allowance): read a transcript instead.
+            progress("Gemini couldn't watch this video, so the tool will read it from the audio instead.")
+            words = local_transcript()
+            if words:
+                picks = highlights.find_highlights_youtube(page, info, words, max_clips, progress)
     else:  # other sites: Gemini can't watch them, so pick from the transcript
         if not words:
             raise ValueError("No speech found in this video.")
@@ -157,7 +178,7 @@ def _file_name(title: str, folder: Path) -> Path:
     name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", title).strip(" .") or "clip"
     name = re.sub(r"\s+", " ", name)[:80].strip()
     path, n = folder / f"{name}.mp4", 2
-    while path.exists():
+    while path.exists() or path.with_suffix(".txt").exists():
         path, n = folder / f"{name} ({n}).mp4", n + 1
     return path
 
@@ -170,16 +191,15 @@ def _make_clip(i, clip, video, info, words, start, end, out: _Out, mode, caption
     final = _file_name(clip["title"], out.dest)
     shutil.move(str(tmp), final)  # videos go straight into the destination folder
 
-    # Title/description/hashtags go into a "Clip Details" subfolder, one .txt per video with the same name.
-    details_dir = out.dest / DETAILS_FOLDER
-    details_dir.mkdir(exist_ok=True)
-    details = details_dir / f"{final.stem}.txt"
+    # Title/description/hashtags go in a .txt right next to the video, with the same name, so the scheduler
+    # finds them and both files can be removed together.
+    details = final.with_suffix(".txt")
     details.write_text(clip_text(clip), encoding="utf-8")
     return {**clip, "index": i, "path": str(final), "file": final.name, "details_path": str(details),
             "duration": round(end - start, 1)}
 
 
-DETAILS_FOLDER = "Clip Details"
+DETAILS_FOLDER = "Clip Details"  # older layout: still read by the scheduler
 
 
 def clip_text(clip: dict) -> str:
@@ -201,4 +221,4 @@ def _finish(title, src, out: _Out, results, progress) -> dict:
 def load_run(run_id: str) -> dict | None:
     """Titles/hashtags for a finished job (kept out of the destination folder)."""
     p = config.RUNS_DIR / Path(run_id).name / "clips.json"
-    return json.loads(p.read_text()) if p.exists() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
