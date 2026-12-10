@@ -1,0 +1,24 @@
+# Personal settings and secrets (each person adds their own on the setup page)
+.env
+*.env
+youtube_cookies.txt
+*cookies*.txt
+settings.json
+
+# Installed / generated
+.venv/
+__pycache__/
+*.pyc
+workspace/
+output/
+.claude/
+
+# Clips and other video
+Youtube Clips*/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4a
+
+.DS_Store
