@@ -152,7 +152,7 @@ function renderOverview() {
 $("scheduleAll").onclick = async () => {
   const ready = data.channels.filter((c) => c.youtube && !c.needs_reconnect && !c.force && c.allowance.allowed > 0);
   const n = Math.min(ready.reduce((k, c) => k + c.allowance.allowed, 0), Math.max(0, data.daily_uploads - data.uploads_today));
-  if (!confirm(`Upload and schedule ${n} video(s) across ${ready.length} channel(s)? Keep this computer on until every channel says “All caught up”. Videos are deleted from the folders once uploaded.`)) return;
+  if (!confirm(`Upload and schedule ${n} video(s) across ${ready.length} channel(s)? Keep this computer on until every channel says “All caught up”. Each video is deleted from its folder once YouTube has it.`)) return;
   try { for (const c of ready) await api("POST", `/api/channels/${c.id}/post-now`); flash("Scheduling started. You can watch progress on each channel below.", "ok"); refresh(); }
   catch (err) { flash(err.message); }
 };
@@ -173,7 +173,7 @@ function render() {
       : `<p class="muted">No videos waiting. Put .mp4 files in the folder, or click “Send new clips here” and make clips on the Create clips page.</p>`;
     const sched = c.scheduled.length ? `<ul class="list">${c.scheduled.map((h) =>
       `<li><span><a href="${esc(h.url)}" target="_blank" rel="noopener">${esc(h.title)}</a></span><span>${h.publish_at * 1000 <= Date.now() ? "live soon — checking YouTube" : full(h.publish_at)}</span></li>`).join("")}</ul>
-      <p class="muted">These files stay in the folder until each video is live, then they're deleted.</p>`
+      <p class="muted">Already uploaded. YouTube publishes each one at its time.</p>`
       : `<p class="muted">Nothing waiting to go live.</p>`;
     const hist = c.history.length ? `<ul class="list">${c.history.map((h) =>
       `<li><span>${h.duplicate ? `Removed duplicate: ${esc(h.title)}` :
@@ -282,7 +282,7 @@ document.addEventListener("click", async (e) => {
     if (act === "remove" && !confirm(`Remove “${name}” from the scheduler? Its folder and videos stay on disk.`)) return;
     if (act === "disconnect" && !confirm(`Disconnect “${name}” from YouTube? Posting stops until you connect again.`)) return;
     if (act === "post1" && !confirm(`Upload and schedule just the next video for “${name}”, as a test? Check it in YouTube Studio afterwards — it should say “Scheduled”.`)) return;
-    if (act === "post" && !confirm(`Upload and schedule ${b.dataset.n} video(s) from “${name}”'s folder now? Keep this computer on until it says “All caught up”. Each video and its .txt are deleted from the folder once the video is live on YouTube.`)) return;
+    if (act === "post" && !confirm(`Upload and schedule ${b.dataset.n} video(s) from “${name}”'s folder now? Keep this computer on until it says “All caught up”. Each video and its .txt are deleted from the folder once YouTube has it.`)) return;
     b.disabled = true;
     const routes = { open: ["POST", "folder/open"], choose: ["POST", "folder/choose"], use: ["POST", "use"],
                      post: ["POST", "post-now"], post1: ["POST", "post-now"], disconnect: ["POST", "disconnect"], remove: ["DELETE", ""] };
@@ -302,7 +302,7 @@ document.addEventListener("change", async (e) => {
   let key = el.dataset.set, val = el.type === "checkbox" ? el.checked : el.value;
   if (key === "interval_hours") { key = "interval_minutes"; val = Math.round(parseFloat(val) * 60); }
   if (["jitter_minutes", "daily_limit"].includes(key)) val = parseInt(val, 10);
-  if (key === "enabled" && val && !confirm("Turn on auto-schedule? Videos in the folder are uploaded and scheduled straight away, and deleted from the folder once they're live on YouTube.")) {
+  if (key === "enabled" && val && !confirm("Turn on auto-schedule? Videos in the folder are uploaded and scheduled straight away, and deleted from the folder once YouTube has them.")) {
     el.checked = false; editing = false; return;
   }
   try { await api("PATCH", `/api/channels/${id}`, { [key]: val }); flash(""); }

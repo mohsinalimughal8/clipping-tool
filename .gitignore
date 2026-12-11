@@ -26,3 +26,4 @@ token*.json
 *.m4v
 *.webm
 *.pyc
+.superpowers/

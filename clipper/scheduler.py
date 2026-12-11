@@ -6,9 +6,8 @@ spaced by the channel's interval (plus a random offset so posts don't look robot
 publishes them at those times. So this computer only has to be on while the uploads run, not until they go
 live.
 
-A video and its .txt are kept in the folder (but never uploaded again) until YouTube shows the video as
-published. The next time the app runs after that, both files are deleted. A fingerprint of every uploaded
-file is kept so the same clip can never be scheduled twice."""
+As soon as YouTube has accepted a video, it and its .txt are deleted from the folder (YouTube publishes it by
+itself). A fingerprint of every uploaded file is kept so the same clip can never be scheduled twice."""
 import hashlib
 import json
 import os
@@ -45,6 +44,7 @@ DEFAULTS = {
     "enabled": False, "interval_minutes": 240, "jitter_minutes": 20,
     "window_start": "09:00", "window_end": "23:00", "daily_limit": 4,
     "privacy": "public", "category_id": "24", "made_for_kids": False, "notify": True,
+    "runway_days": 7,  # the channel watcher keeps about this many days of videos lined up
 }
 
 _lock = threading.RLock()       # guards channels.json
@@ -56,9 +56,13 @@ live: dict[str, dict] = {}       # channel id -> {"file", "pct"} while uploading
 
 def _load() -> dict:
     try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {"channels": [], "last_upload_at": 0}
+    for c in state["channels"]:  # settings added in newer versions
+        for k, v in DEFAULTS.items():
+            c.setdefault(k, v)
+    return state
 
 
 def _save(state: dict) -> None:
@@ -135,7 +139,7 @@ def set_folder(cid: str, folder: str) -> dict:
 
 SETTING_TYPES = {"name": str, "enabled": bool, "interval_minutes": int, "jitter_minutes": int,
                  "window_start": str, "window_end": str, "daily_limit": int, "privacy": str,
-                 "category_id": str, "made_for_kids": bool, "notify": bool}
+                 "category_id": str, "made_for_kids": bool, "notify": bool, "runway_days": int}
 
 
 def update_settings(cid: str, data: dict) -> dict:
@@ -151,6 +155,8 @@ def update_settings(cid: str, data: dict) -> dict:
         clean["jitter_minutes"] = max(0, clean["jitter_minutes"])
     if "daily_limit" in clean and not 1 <= clean["daily_limit"] <= 50:
         raise ValueError("Posts per day must be between 1 and 50.")
+    if "runway_days" in clean and not 1 <= clean["runway_days"] <= 60:
+        raise ValueError("Days to keep lined up must be between 1 and 60.")
     if "privacy" in clean and clean["privacy"] not in ("public", "unlisted", "private"):
         raise ValueError("Privacy must be public, unlisted or private.")
     for k in ("window_start", "window_end"):
@@ -303,13 +309,13 @@ def allowance(state: dict, ch: dict) -> dict:
 # ---------- Queue ----------
 
 def awaiting_live(ch: dict) -> list[dict]:
-    """Uploaded and scheduled, but YouTube hasn't published them yet: their files stay in the folder."""
+    """Uploaded and scheduled, but YouTube hasn't published them yet."""
     return [h for h in ch["history"] if h.get("state") == "scheduled"]
 
 
 def queue(ch: dict, limit: int | None = None) -> list[Path]:
     """Videos waiting to be uploaded, oldest first. Files still being written, and files already uploaded
-    (kept until they go live), are left out."""
+    (if their files are still there), are left out."""
     folder = Path(ch["folder"])
     if not folder.is_dir():
         return []
@@ -328,6 +334,17 @@ def queue(ch: dict, limit: int | None = None) -> list[Path]:
         files.append((st.st_mtime, p.name, p))
     files.sort()
     return [p for *_, p in files][:limit]
+
+
+def waiting_count(ch: dict) -> int:
+    """Videos in the folder not uploaded yet, including ones written in the last couple of minutes (the
+    channel watcher counts a clip it has just made straight away)."""
+    folder = Path(ch["folder"])
+    if not folder.is_dir():
+        return 0
+    kept = {h.get("path") for h in awaiting_live(ch)}
+    return sum(1 for p in folder.iterdir()
+               if p.suffix.lower() in VIDEO_EXT and not p.name.startswith(".") and str(p) not in kept)
 
 
 def _fingerprint(p: Path) -> str:
@@ -516,8 +533,8 @@ def _upload_next(cid: str) -> bool:
     stuck = [k for k, n in ch["failures"].items() if n >= MAX_FAILURES and (Path(ch["folder"]) / k).exists()]
     n = len(awaiting_live(ch))
     status = (f"{len(stuck)} video(s) failed {MAX_FAILURES}× and are skipped" if stuck else
-              f"All caught up — {n} video(s) scheduled on YouTube. The computer can be off now; their files are "
-              f"deleted the next time the app runs after each one goes live."
+              f"All caught up — {n} video(s) scheduled on YouTube. The computer can be off now; YouTube "
+              f"publishes them by itself."
               if n else "Folder is empty — add videos to schedule them")
     if ch.get("force") or ch.get("status") != status:  # avoid rewriting the state file every tick
         update(cid, lambda c: c.update(force=False, force_left=None, status=status))
@@ -586,8 +603,7 @@ def _upload_one(ch: dict, video: Path, fp: str, details: dict) -> None:
     finally:
         live.pop(cid, None)
 
-    # YouTube has the whole video. Record it (so it's never uploaded again). A scheduled video's files stay
-    # until YouTube has actually published it; one uploaded without a schedule is posted now, so it goes now.
+    # YouTube has the whole video. Record it (so it's never uploaded again).
     now = time.time()
 
     def done(c):
@@ -602,7 +618,7 @@ def _upload_one(ch: dict, video: Path, fp: str, details: dict) -> None:
         c["next_post_at"] = None
         c["last_upload_at"] = now
         c["last_error"] = None
-        when = (f" — goes live {datetime.fromtimestamp(publish_at):%a %d %b %H:%M}; its files are kept until then"
+        when = (f" — goes live {datetime.fromtimestamp(publish_at):%a %d %b %H:%M}"
                 if publish_at else "")
         c["status"] = f"Uploaded “{details['title']}”{when}"
         if c.get("force_left"):
@@ -615,11 +631,12 @@ def _upload_one(ch: dict, video: Path, fp: str, details: dict) -> None:
         done(_find(state, cid))
         state["last_upload_at"] = now
         _save(state)
-    if not publish_at:
-        try:
-            _remove_posted(video, details["details_file"])
-        except OSError as e:  # fingerprint is saved, so it still won't be uploaded again
-            update(cid, lambda c: c.update(last_error=f"Uploaded, but couldn't delete {video.name}: {e}"))
+    # YouTube has the file and will publish it by itself, so it's deleted straight away to free the space. The
+    # fingerprint is kept, so the same clip can never be uploaded again.
+    try:
+        _remove_posted(video, details["details_file"])
+    except OSError as e:  # fingerprint is saved, so it still won't be uploaded again
+        update(cid, lambda c: c.update(last_error=f"Uploaded, but couldn't delete {video.name}: {e}"))
 
 
 # ---------- Deleting files once videos are live ----------
@@ -688,7 +705,7 @@ def _check_live(cid: str) -> None:
         c["last_live_check"] = now
         c["warning"] = " ".join(problems[:3]) or None
         if removed:
-            c["status"] = (f"{len(removed)} video(s) went live on YouTube — deleted from the folder: "
+            c["status"] = (f"{len(removed)} video(s) went live on YouTube: "
                            + ", ".join(f"“{t}”" for t in removed[:3]) + ("…" if len(removed) > 3 else ""))
     update(cid, apply)
 
