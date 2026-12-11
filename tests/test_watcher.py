@@ -277,3 +277,12 @@ def test_step_waits_without_ai_key(w, loop):
     _found(w, "v4")
     watcher._step(time.time(), loop.submit, loop.status, ready=lambda: False)
     assert loop.calls == [] and pending()[0]["tries"] == 0
+
+
+def test_pick_skips_videos_from_a_source_turned_off(w):
+    _found(w, "v4")
+    sid = watcher._load()["sources"][0]["id"]
+    watcher.update_source(sid, {"enabled": False})
+    assert watcher.pick(time.time(), set()) is None
+    watcher.update_source(sid, {"enabled": True})
+    assert watcher.pick(time.time(), set())["video_id"] == "v4"

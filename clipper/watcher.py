@@ -223,7 +223,9 @@ def pick(now: float, busy: set[str]) -> dict | None:
     from pathlib import Path
 
     with _lock:
-        pending = _load()["pending"]
+        state = _load()
+    off = {s["id"] for s in state["sources"] if not s["enabled"]}
+    pending = [p for p in state["pending"] if p["source_id"] not in off]
     chans = {c["id"]: c for c in scheduler.channels()}
     best = None
     for p in pending:
