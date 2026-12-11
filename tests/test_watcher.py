@@ -201,3 +201,79 @@ def test_resolve_variants(url, monkeypatch):
 def test_resolve_rejects_other_links(url):
     with pytest.raises(ValueError):
         watcher.resolve(url)
+
+
+class FakeJobs:
+    def __init__(self):
+        self.calls, self.states = [], {}
+
+    def submit(self, url, dest, title):
+        job = f"j{len(self.calls)}"
+        self.calls.append((url, dest, title))
+        self.states[job] = ("running", None)
+        return job
+
+    def status(self, job):
+        return self.states.get(job, ("missing", None))
+
+
+@pytest.fixture
+def loop(monkeypatch):
+    monkeypatch.setattr(watcher, "_active", {})
+    monkeypatch.setattr(watcher, "_checked", False)
+    return FakeJobs()
+
+
+def test_step_submits_newest_then_next(w, loop):
+    _found(w, "v5", "v4")
+    now = time.time()
+    watcher._step(now, loop.submit, loop.status)
+    assert loop.calls == [("https://www.youtube.com/watch?v=v5", w["ch"]["folder"], "Video v5")]
+    watcher._step(now, loop.submit, loop.status)  # still running: nothing new for this channel
+    assert len(loop.calls) == 1
+    loop.states["j0"] = ("done", None)
+    watcher._step(now, loop.submit, loop.status)
+    assert [p["video_id"] for p in pending()] == ["v4"]
+    assert loop.calls[-1][0].endswith("v4")
+
+
+def test_step_checks_on_first_run_and_daily(w, loop, monkeypatch):
+    calls = []
+    def fake_check(now=None):
+        calls.append(now)
+        s = watcher._load(); s["last_check"] = now; watcher._save(s)
+    monkeypatch.setattr(watcher, "check", fake_check)
+    now = time.time()
+    watcher._step(now, loop.submit, loop.status)
+    watcher._step(now + 60, loop.submit, loop.status)
+    assert len(calls) == 1
+    s = watcher._load(); s["last_check"] = now - watcher.DAY; watcher._save(s)
+    watcher._step(now + 120, loop.submit, loop.status)
+    assert len(calls) == 2
+
+
+def test_step_failed_job_counts_a_try(w, loop):
+    _found(w, "v4")
+    now = time.time()
+    watcher._step(now, loop.submit, loop.status)
+    loop.states["j0"] = ("error", "No clips could be produced.")
+    watcher._step(now, loop.submit, loop.status)
+    assert pending()[0]["tries"] == 1
+    assert len(loop.calls) == 1  # not again straight away (e.g. the AI key's limit was reached)
+    watcher._step(now + 3600, loop.submit, loop.status)
+    assert len(loop.calls) == 2  # an hour later it's tried again
+
+
+def test_step_restarted_job_is_not_a_try(w, loop):
+    _found(w, "v4")
+    now = time.time()
+    watcher._step(now, loop.submit, loop.status)
+    loop.states.clear()  # the app restarted: the job is gone
+    watcher._step(now, loop.submit, loop.status)
+    assert pending()[0]["tries"] == 0
+
+
+def test_step_waits_without_ai_key(w, loop):
+    _found(w, "v4")
+    watcher._step(time.time(), loop.submit, loop.status, ready=lambda: False)
+    assert loop.calls == [] and pending()[0]["tries"] == 0

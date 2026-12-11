@@ -58,7 +58,7 @@ if __name__ == "__main__":
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_file  # noqa: E402
 from werkzeug.utils import secure_filename  # noqa: E402
 
-from clipper import config, pipeline, scheduler, system, youtube  # noqa: E402
+from clipper import config, pipeline, scheduler, system, watcher, youtube  # noqa: E402
 from clipper import __version__  # noqa: E402
 
 app = Flask(__name__)
@@ -292,6 +292,20 @@ def create_job():
     return jsonify(id=job_id)
 
 
+def submit_watch_job(url: str, dest: str, title: str) -> str:
+    """A clip job started by the channel watcher: same as Create clips with the usual settings."""
+    job_id = uuid.uuid4().hex[:10]
+    jobs[job_id] = {"status": "queued", "log": [], "url": url, "file": None, "clips": 0, "mode": "crop",
+                    "captions": "lower", "dest": dest, "source": f"Watching: {title}", "watch": True}
+    work.put(job_id)
+    return job_id
+
+
+def watch_job_status(job_id: str) -> tuple[str, str | None]:
+    job = jobs.get(job_id)
+    return (job["status"], job.get("error")) if job else ("missing", None)
+
+
 @app.get("/api/jobs/latest")
 def latest_job():
     """The job to show when the Create clips page opens: one still running, else the last one this session."""
@@ -418,6 +432,39 @@ def disconnect_channel(cid):
     return _guard(lambda: _channel_view(scheduler.disconnect(cid)))
 
 
+@app.get("/api/watch")
+def list_watched():
+    return jsonify(watcher.view())
+
+
+@app.post("/api/watch")
+def add_watched():
+    data = request.get_json(force=True)
+    try:
+        return jsonify(watcher.add_source(data.get("url", ""), data.get("target", "")))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    except Exception as e:  # couldn't read the channel from YouTube
+        traceback.print_exc()
+        return jsonify(error=f"Couldn't read that channel from YouTube. {friendly_error(e)}"), 400
+
+
+@app.patch("/api/watch/<sid>")
+def edit_watched(sid):
+    return _guard(lambda: watcher.update_source(sid, request.get_json(force=True)))
+
+
+@app.delete("/api/watch/<sid>")
+def remove_watched(sid):
+    return _guard(lambda: watcher.remove_source(sid) or {"ok": True})
+
+
+@app.post("/api/watch/check")
+def check_watched():
+    threading.Thread(target=watcher.check, daemon=True).start()
+    return jsonify(ok=True)
+
+
 @app.post("/api/client-secret")
 def upload_client_secret():
     f = request.files.get("file")
@@ -453,7 +500,8 @@ def oauth_callback():
 if __name__ == "__main__":
     port = int(os.environ["PORT"])
     url = f"http://127.0.0.1:{port}"
-    scheduler.start()
+    if scheduler.start():  # only the copy that runs the scheduler watches channels
+        watcher.start(submit_watch_job, watch_job_status, ready=lambda: _setup_state()["ai"]["ready"])
 
     def _prefetch_speech_model():
         """Fetch the speech model (used for captions) in the background on first start, so the first clip

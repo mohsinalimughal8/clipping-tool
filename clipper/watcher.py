@@ -24,6 +24,7 @@ CHECK_EVERY = DAY              # look for new videos once a day (and at every st
 LIST_COUNT = 15                # newest videos read from each source
 PENDING_MAX_AGE = 7 * DAY      # a found video not clipped within a week is dropped
 MAX_TRIES = 3                  # a video that fails to clip this many times is dropped
+RETRY_AFTER = 3600             # wait this long before trying a failed video again
 SEEN_KEEP = 200
 STEP_EVERY = 60
 
@@ -227,7 +228,7 @@ def pick(now: float, busy: set[str]) -> dict | None:
     best = None
     for p in pending:
         ch = chans.get(p["target"])
-        if not ch or p["target"] in busy or not Path(ch["folder"]).is_dir():
+        if not ch or p["target"] in busy or not Path(ch["folder"]).is_dir() or p.get("retry_at", 0) > now:
             continue
         if runway(ch, now) >= ch.get("runway_days", 7) * DAY:
             continue
@@ -236,7 +237,8 @@ def pick(now: float, busy: set[str]) -> dict | None:
     return best
 
 
-def finished(video_id: str, target: str, ok: bool, error: str | None) -> None:
+def finished(video_id: str, target: str, ok: bool, error: str | None, now: float | None = None) -> None:
+    now = now or time.time()
     with _lock:
         state = _load()
         p = next((p for p in state["pending"] if p["video_id"] == video_id and p["target"] == target), None)
@@ -246,12 +248,77 @@ def finished(video_id: str, target: str, ok: bool, error: str | None) -> None:
         if ok:
             state["pending"].remove(p)
             if src:
-                src["last_clipped"], src["last_clipped_at"] = p["title"], time.time()
+                src["last_clipped"], src["last_clipped_at"] = p["title"], now
         else:
             p["tries"] += 1
             p["last_error"] = error
+            p["retry_at"] = now + RETRY_AFTER
             if p["tries"] >= MAX_TRIES:
                 state["pending"].remove(p)
                 if src:
                     src["last_error"] = f"Skipped “{p['title']}” after {MAX_TRIES} tries: {error}"
         _save(state)
+
+
+# ---------- Running by itself ----------
+
+_active: dict[str, tuple[str, str]] = {}  # receiving channel id -> (clip job id, video id) while clipping
+_checked = False
+
+
+def _step(now: float, submit, status, ready=lambda: True) -> None:
+    """One pass: look for new videos when due, note finished clip jobs, start the next ones."""
+    global _checked
+    with _lock:
+        last = _load()["last_check"]
+    if not _checked or now - last >= CHECK_EVERY:
+        _checked = True
+        check(now)
+    for target, (job, vid) in list(_active.items()):
+        st, err = status(job)
+        if st in ("queued", "running"):
+            continue
+        del _active[target]
+        if st != "missing":  # a job lost to a restart isn't the video's fault: it's simply picked again
+            finished(vid, target, st == "done", err, now)
+    if not ready():  # no AI key yet: found videos wait (and still expire after a week)
+        return
+    while (p := pick(now, set(_active))) is not None:
+        ch = scheduler.get(p["target"])
+        _active[p["target"]] = (submit(p["url"], ch["folder"], p["title"]), p["video_id"])
+
+
+def start(submit, status, ready=lambda: True) -> None:
+    """Run the watcher in the background. submit(url, dest_folder, title) -> job id;
+    status(job id) -> (status, error) with status one of queued, running, done, error, missing."""
+    def loop():
+        while True:
+            try:
+                _step(time.time(), submit, status, ready)
+            except Exception:
+                traceback.print_exc()
+            time.sleep(STEP_EVERY)
+
+    threading.Thread(target=loop, daemon=True, name="watcher").start()
+
+
+def view() -> dict:
+    """Everything the Scheduler page shows about watched channels."""
+    now = time.time()
+    with _lock:
+        state = _load()
+    chans = {c["id"]: c for c in scheduler.channels()}
+    waiting = {}
+    for p in state["pending"]:
+        waiting[p["source_id"]] = waiting.get(p["source_id"], 0) + 1
+    clipping = {vid for _, vid in _active.values()}
+    sources = []
+    for s in state["sources"]:
+        ch = chans.get(s["target"])
+        sources.append({k: v for k, v in s.items() if k != "seen"} | {
+            "target_name": ch["name"] if ch else None, "waiting": waiting.get(s["id"], 0),
+            "clipping": next((p["title"] for p in state["pending"]
+                              if p["source_id"] == s["id"] and p["video_id"] in clipping), None)})
+    lined_up = {cid: round(runway(c, now) / DAY, 1) for cid, c in chans.items()}
+    return {"sources": sources, "last_check": state["last_check"], "next_check": state["last_check"] + CHECK_EVERY,
+            "lined_up_days": lined_up}
