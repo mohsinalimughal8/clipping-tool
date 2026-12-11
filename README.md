@@ -70,11 +70,10 @@ When the channel says "All caught up", you can turn it off.
   window. The page shows the time each waiting video would get before you start.
 - **Auto-schedule** (toggle): while the app is running, videos added to the folder are uploaded and scheduled
   automatically.
-- **No repeats**: once uploaded, a video is never uploaded again. Its `.mp4` and `.txt` stay in the folder until
-  YouTube shows the video as published, then both are deleted (checked every 10 minutes while the app runs, so if
-  the computer was off they're removed the next time you open it). If a scheduled video is deleted on YouTube, or never
-  goes public, its files are kept and the page warns you. A fingerprint of every uploaded file is kept, so if the same file shows up again it's removed, not
-  scheduled again.
+- **No repeats, no clutter**: as soon as YouTube has a video, its `.mp4` and `.txt` are deleted from the folder
+  (YouTube publishes it by itself at its time). A fingerprint of every uploaded file is kept, so if the same file
+  shows up again it's removed, not scheduled again. If a scheduled video is deleted on YouTube, or never goes public,
+  the page warns you.
 - **Safe failures**: if an upload fails, the video stays in the folder and is retried in 15 minutes (skipped after
   3 failures). If the API's daily quota runs out, the rest wait until it resets (midnight Pacific) and continue
   then, as long as the app is running. If a sign-in expires, the channel shows "Reconnect".
@@ -88,6 +87,24 @@ When the channel says "All caught up", you can turn it off.
   this happens once per video. Without an AI key, just those three are added.
 - Visibility "Unlisted now" or "Private now" uploads without a schedule (YouTube can only schedule public videos).
 - In the Clipper, choose **Channel: …** under "Save clips to" to send new clips straight into a channel's folder.
+
+## Watching channels (fully automatic)
+On the Scheduler page, under **Watched channels**, paste a YouTube channel link and choose which of your channels
+gets its clips. From then on:
+
+- When the tool starts, and once a day while it runs, it looks at each watched channel's newest videos (nothing is
+  downloaded). Videos that were already there when you added the channel are never clipped; Shorts are skipped, and
+  live streams wait until they've ended.
+- Each of your channels keeps about **a week of videos lined up** (change it under Publishing settings → "Days to
+  keep lined up"). Lined up = time until its last scheduled video goes live, plus the clips waiting in its folder at
+  its daily pace. Whenever it's under that, the tool clips the **newest** found video into the channel's folder by
+  itself, and keeps going until the week is covered. Turn on **Auto-schedule** for that channel so the clips are
+  uploaded and scheduled too.
+- A found video that isn't clipped within a week is dropped. One that fails to clip is tried again an hour later,
+  and dropped after 3 tries (the reason shows under the watched channel).
+- Clip jobs show on Create clips as "Watching: <video>", with your usual settings (Auto number of clips, fill the
+  screen, lower captions). Nothing is clipped until an AI key is added in Setup.
+- The tool (and the computer) must be running for any of this to happen.
 
 ### One-time Google setup
 Follow **Setup → YouTube posting** in the app: it links to each Google Cloud page and says exactly what to click

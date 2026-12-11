@@ -20,6 +20,13 @@
           padding-top: 16px; border-top: 1px solid var(--line); }
   .ov-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   #addForm input { max-width: 420px; }
+  #watchForm input { flex: 2 1 260px; }
+  #watchForm select { flex: 1 1 160px; width: auto; }
+  .watch-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap;
+               padding: 12px 0; border-top: 1px solid var(--line); }
+  .watch-row:first-child { border-top: 0; }
+  .watch-row .what { min-width: 0; flex: 1 1 300px; }
+  .watch-row .what b a { color: inherit; }
 </style>
 </head>
 <body>
@@ -28,8 +35,8 @@
   <div class="page-head">
     <h1>Scheduler</h1>
     <p class="sub">Each channel has its own folder. Click <b>Schedule</b> and every video in it is uploaded to YouTube with its own
-      publish time. YouTube then posts them on schedule, even when this computer is off. Files are deleted once each video is
-      live, and a video is never uploaded twice.</p>
+      publish time. YouTube then posts them on schedule, even when this computer is off. Files are deleted once YouTube has
+      them, and a video is never uploaded twice.</p>
   </div>
 
   <div id="msg"></div>
@@ -57,6 +64,24 @@
     </form>
   </div>
 
+  <div class="panel" id="watchPanel">
+    <div class="ov-head">
+      <h2>Watched channels</h2>
+      <button id="checkNow" hidden>Check for new videos now</button>
+    </div>
+    <p class="muted" style="margin:4px 0 14px">Paste a YouTube channel to follow. When it posts a new video, the tool clips it into one of your
+      channels by itself, whenever that channel has less than a week of videos lined up. It looks for new videos when the tool
+      starts and once a day. Only videos posted after you add a channel are clipped.</p>
+    <form class="row" id="watchForm">
+      <input id="watchUrl" placeholder="Channel link, e.g. https://www.youtube.com/@name" required>
+      <select id="watchTarget" aria-label="Clips go to"></select>
+      <button class="primary" type="submit" id="watchAdd">Watch</button>
+    </form>
+    <div id="watchNoKey" class="msg err" style="margin:12px 0 0;font-weight:500" hidden>New videos wait here until you add
+      your AI key in <a href="/setup">Setup</a>. Nothing is clipped without it.</div>
+    <div id="watchList" style="margin-top:6px"></div>
+  </div>
+
   <div id="channels"></div>
 </main>
 
@@ -64,7 +89,7 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
                                    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-let editing = false, data = null;
+let editing = false, data = null, watch = { sources: [], lined_up_days: {} };
 
 function flash(text, kind = "err") {
   $("msg").innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : "";
@@ -157,9 +182,91 @@ $("scheduleAll").onclick = async () => {
   catch (err) { flash(err.message); }
 };
 
+function days(n) { return n == null ? "—" : n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, ""); }
+function ago(ts) {
+  if (!ts) return "never";
+  const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : full(ts);
+}
+function watchedFor(cid) {
+  return watch.sources.filter((s) => s.target === cid && s.enabled).map((s) => esc(s.name)).join(", ");
+}
+
+function renderWatch() {
+  const chs = data.channels;
+  const keep = $("watchTarget").value;
+  $("watchTarget").innerHTML = chs.length
+    ? `<option value="">Clips go to…</option>` + chs.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")
+    : `<option value="">Add one of your channels first</option>`;
+  if (keep) $("watchTarget").value = keep;
+  $("checkNow").hidden = !watch.sources.length;
+  $("watchNoKey").hidden = !watch.sources.length || watch.ai_ready !== false;
+  $("watchList").innerHTML = watch.sources.map((s) => {
+    const opts = chs.map((c) => `<option value="${c.id}" ${c.id === s.target ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    const doing = s.clipping ? `<span class="badge ok">Clipping “${esc(s.clipping)}”</span>` : "";
+    const lined = s.target_name && s.target in watch.lined_up_days
+      ? `${days(watch.lined_up_days[s.target])} days lined up` : "";
+    return `<div class="watch-row" data-src="${s.id}">
+      <div class="what">
+        <div><b><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.name)}</a></b> ${doing}
+          ${s.enabled ? "" : `<span class="badge">Off</span>`}</div>
+        <div class="muted">Checked ${ago(s.last_check)} · ${s.waiting} new video${s.waiting === 1 ? "" : "s"} waiting to be clipped
+          ${s.last_clipped ? ` · last clipped “${esc(s.last_clipped)}”` : ""}${lined ? ` · ${lined}` : ""}</div>
+        ${s.target_name ? "" : `<div class="msg err" style="margin:6px 0 0;font-weight:500">Its channel was removed. Choose where its clips go.</div>`}
+        ${s.last_error ? `<div class="msg err" style="margin:6px 0 0;font-weight:500">${esc(s.last_error)}</div>` : ""}
+      </div>
+      <div class="row">
+        <select data-wset="target" aria-label="Clips go to">${s.target_name ? "" : `<option value="" selected>Choose…</option>`}${opts}</select>
+        <label class="toggle"><input type="checkbox" data-wset="enabled" ${s.enabled ? "checked" : ""}> On</label>
+        <button class="ghost danger" data-wact="remove">Remove</button>
+      </div>
+    </div>`;
+  }).join("") || `<p class="muted">No channels watched yet.</p>`;
+}
+
+$("watchForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (!$("watchTarget").value) { flash("Choose which of your channels gets the clips."); return; }
+  const btn = $("watchAdd");
+  btn.disabled = true; btn.textContent = "Reading the channel…";
+  try {
+    const s = await api("POST", "/api/watch", { url: $("watchUrl").value, target: $("watchTarget").value });
+    $("watchUrl").value = ""; $("watchUrl").blur(); editing = false;
+    flash(`Watching “${s.name}”. Its next new video will be clipped by itself.`, "ok");
+    lastJson = ""; refresh();
+  } catch (err) { flash(err.message); }
+  btn.disabled = false; btn.textContent = "Watch";
+};
+
+$("checkNow").onclick = async () => {
+  try { await api("POST", "/api/watch/check"); flash("Checking watched channels for new videos…", "ok");
+        setTimeout(() => { lastJson = ""; refresh(); }, 8000); }
+  catch (err) { flash(err.message); }
+};
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-wact]"); if (!b) return;
+  const row = b.closest("[data-src]"), s = watch.sources.find((x) => x.id === row.dataset.src);
+  if (!confirm(`Stop watching “${s.name}”? Clips already made stay in their folder.`)) return;
+  try { await api("DELETE", `/api/watch/${s.id}`); } catch (err) { flash(err.message); }
+  pressing = false; lastJson = ""; refresh();
+});
+
+document.addEventListener("change", async (e) => {
+  const el = e.target.closest("[data-wset]"); if (!el) return;
+  const id = el.closest("[data-src]").dataset.src, key = el.dataset.wset;
+  editing = true;
+  try { await api("PATCH", `/api/watch/${id}`, { [key]: el.type === "checkbox" ? el.checked : el.value }); flash(""); }
+  catch (err) { flash(err.message); }
+  editing = false; pressing = false; lastJson = ""; refresh();
+});
+document.addEventListener("focusin", (e) => { if (e.target.closest("[data-wset], #watchForm")) editing = true; });
+document.addEventListener("focusout", (e) => { if (e.target.closest("[data-wset], #watchForm")) setTimeout(() => editing = false, 300); });
+
 function render() {
   renderSetup();
   renderOverview();
+  renderWatch();
   $("channels").innerHTML = data.channels.map((c) => {
     const yt = c.youtube;
     const connect = !yt || c.needs_reconnect
@@ -212,6 +319,7 @@ function render() {
         <div class="stat"><div class="k">Uploaded</div><div class="v">${c.posted_count}</div></div>
       </div>
       <div class="status-line">${esc(c.status || "")}</div>
+      ${watchedFor(c.id) ? `<div class="status-line">Lined up: ${days(watch.lined_up_days[c.id])} of ${c.runway_days} days · fed by ${watchedFor(c.id)}</div>` : ""}
       ${c.last_error ? `<div class="msg err" style="margin:8px 0 0;font-weight:500">${esc(c.last_error)}</div>` : ""}
       ${c.warning ? `<div class="msg err" style="margin:8px 0 0;font-weight:500">${esc(c.warning)}</div>` : ""}
       ${c.skipped.length ? `<div class="muted">Skipped after repeated failures: ${c.skipped.map(esc).join(", ")}</div>` : ""}
@@ -226,12 +334,14 @@ function render() {
           <div><label>until</label><input type="time" data-set="window_end" value="${c.window_end}"></div>
           <div><label>Category</label><select data-set="category_id">${sel(c.category_id, [["24", "Entertainment"], ["20", "Gaming"], ["23", "Comedy"], ["17", "Sports"], ["22", "People & Blogs"], ["10", "Music"], ["27", "Education"], ["28", "Science & Tech"], ["25", "News & Politics"]])}</select></div>
           <div><label>Channel name</label><input data-set="name" value="${esc(c.name)}"></div>
+          <div><label>Days to keep lined up</label><input type="number" min="1" max="60" data-set="runway_days" value="${c.runway_days}"></div>
           <label class="check"><input type="checkbox" data-set="notify" ${c.notify ? "checked" : ""}> Notify subscribers</label>
           <label class="check"><input type="checkbox" data-set="made_for_kids" ${c.made_for_kids ? "checked" : ""}> Made for kids</label>
         </div>
         <div class="muted">Times use this computer's clock. Publish times continue from the last scheduled video, spaced by the hours
           above and shifted randomly by up to the offset. When a day is full, the next video goes to the next day's window.
-          Auto-schedule uploads new videos as soon as they land in the folder, whenever the app is running.</div>
+          Auto-schedule uploads new videos as soon as they land in the folder, whenever the app is running.
+          Watched channels clip new videos into this channel while it has fewer days lined up than set above.</div>
       </details>
       <details ${c.queue_count ? "open" : ""}><summary>In the folder, waiting to upload (${c.queue_count})</summary>${queue}</details>
       <details><summary>Scheduled on YouTube (${c.scheduled_count})</summary>${sched}</details>
@@ -254,16 +364,16 @@ let lastJson = "", pressing = false;
 async function refresh() {
   if (editing || pressing) return;
   try {
-    const fresh = await api("GET", "/api/channels");
+    const [fresh, w] = await Promise.all([api("GET", "/api/channels"), api("GET", "/api/watch")]);
     if (editing || pressing) return;  // the user started clicking while this request was in flight
-    const json = JSON.stringify(fresh);
-    data = fresh;
+    const json = JSON.stringify([fresh, w]);
+    data = fresh; watch = w;
     if (json === lastJson) return;  // nothing changed: don't rebuild the cards under the user's mouse
     lastJson = json; render();
   } catch (e) { flash(e.message); }
 }
 // Don't rebuild the page between mouse-down and the click/change it leads to (that swallowed toggle clicks).
-document.addEventListener("pointerdown", (e) => { if (e.target.closest("[data-set], button, label")) pressing = true; }, true);
+document.addEventListener("pointerdown", (e) => { if (e.target.closest("[data-set], [data-wset], button, label")) pressing = true; }, true);
 document.addEventListener("pointerup", () => setTimeout(() => { pressing = false; }, 400), true);
 
 $("addForm").onsubmit = async (e) => {
@@ -301,7 +411,7 @@ document.addEventListener("change", async (e) => {
   editing = true;
   let key = el.dataset.set, val = el.type === "checkbox" ? el.checked : el.value;
   if (key === "interval_hours") { key = "interval_minutes"; val = Math.round(parseFloat(val) * 60); }
-  if (["jitter_minutes", "daily_limit"].includes(key)) val = parseInt(val, 10);
+  if (["jitter_minutes", "daily_limit", "runway_days"].includes(key)) val = parseInt(val, 10);
   if (key === "enabled" && val && !confirm("Turn on auto-schedule? Videos in the folder are uploaded and scheduled straight away, and deleted from the folder once YouTube has them.")) {
     el.checked = false; editing = false; return;
   }

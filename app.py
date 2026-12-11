@@ -434,7 +434,7 @@ def disconnect_channel(cid):
 
 @app.get("/api/watch")
 def list_watched():
-    return jsonify(watcher.view())
+    return jsonify(watcher.view() | {"ai_ready": _setup_state()["ai"]["ready"]})
 
 
 @app.post("/api/watch")
